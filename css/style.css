@@ -573,3 +573,28 @@ button.by-slot:hover { transform: translateY(-5px); filter: drop-shadow(0 0 8px 
   .by-slot { height: min(124px, 30vh); width: calc(min(124px, 30vh) * .548); }
   .by-grid { gap: 8px; }
 }
+
+/* "Drawing tiles…" under a computer player's card while they pull from the boneyard */
+.drawing-tag {
+  position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); white-space: nowrap;
+  padding: 4px 12px; border-radius: 14px; background: rgba(0,0,0,.7); border: 1px solid var(--gold);
+  color: var(--glow); font-size: 14px; font-weight: 700; animation: tagPulse 1s ease-in-out infinite;
+}
+@keyframes tagPulse { 50% { opacity: .55; } }
+@media (max-height: 480px) { .drawing-tag { font-size: 11px; padding: 2px 8px; top: calc(100% + 3px); } }
+
+/* Bigger Achievements and Stats windows on desktop */
+@media (min-width: 900px) and (min-height: 640px) {
+  .panel:has(.ach-list) { width: min(1040px, 94vw); padding: 24px 30px; }
+  .ach-list { max-height: 66dvh; }
+  .ach { grid-template-columns: 58px 1fr auto; padding: 10px 6px; gap: 14px; }
+  .ach img { width: 56px; height: 56px; }
+  .ach-txt b { font-size: 17px; } .ach-txt span { font-size: 15px; }
+  .ach-prog small { font-size: 14px; } .pip { width: 15px; height: 15px; }
+  .ach-cat { font-size: 15px; } .ach-sum { font-size: 17px; }
+  .panel:has(.stats-table) { width: min(1180px, 95vw); padding: 24px 30px; }
+  .stats-table { font-size: 16px; } .stats-table td, .stats-table th { padding: 9px 10px; }
+  .stats-seg button { font-size: 16px; padding: 10px 12px; }
+  .st-h { font-size: 15px; } .streaks { font-size: 16px; }
+  .who-cell .av { width: 34px; height: 34px; }
+}

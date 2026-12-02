@@ -135,6 +135,19 @@ export function endsTotal(board) {
   return total;
 }
 
+/** The ends that count toward the Fives total: [{ value, double }] (a double end shows its pip once here). */
+export function scoringEnds(board) {
+  const out = [];
+  for (const n of board.nodes) {
+    if (n.parent === null) {
+      const eOpen = n.children.E == null, wOpen = n.children.W == null;
+      if (n.double) { if (eOpen || wOpen) out.push({ value: n.tile[0], double: true }); }
+      else { if (wOpen) out.push({ value: n.tile[0], double: false }); if (eOpen) out.push({ value: n.tile[1], double: false }); }
+    } else if (n.children.F == null) out.push({ value: n.outPip, double: n.double });
+  }
+  return out;
+}
+
 /** Points a Fives play would score (without changing the board). */
 export function fivesPointsFor(board, move) {
   place(board, move);

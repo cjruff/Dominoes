@@ -6,7 +6,7 @@
 // A GameTracker watches one game's events; commitGame() adds them to your record
 // when the game finishes (a quit game doesn't count, same as stats).
 
-import { openEnds } from './board.js';
+import { openEnds, scoringEnds, endsTotal } from './board.js';
 
 export const MEDALS = ['bronze', 'silver', 'gold', 'platinum', 'diamond'];
 export const MEDAL_NAMES = { bronze: 'Bronze', silver: 'Silver', gold: 'Gold', platinum: 'Platinum', diamond: 'Diamond' };
@@ -41,12 +41,13 @@ export const ACHIEVEMENTS = [
   { id: 'unstoppable', cat: 0, name: 'Unstoppable', desc: 'Win 10 games in a row', tiers: [1, 3, 5, 10, 25] },
   { id: 'comebackKid', cat: 0, name: 'Comeback Kid', desc: 'Win after being behind by more than 50 points', tiers: [1], medal: 'gold' },
   { id: 'davidGoliath', cat: 0, name: 'David vs. Goliath', desc: 'Beat an Expert opponent', tiers: T100 },
-  { id: 'humiliation', cat: 0, name: 'Humiliation', desc: 'Win by 100+ points over an opponent', tiers: T100 },
+  { id: 'humiliation', cat: 0, name: 'Humiliation', desc: 'Lose a game by 100+ points', tiers: T250 },
+  { id: 'domination', cat: 0, name: 'Domination', desc: 'Win a game by 100+ points', tiers: T250 },
   { id: 'perfectRecord', cat: 0, name: 'Perfect Record', desc: 'Win a game without losing a single hand', tiers: T100 },
 
   // ---- Domino Mastery ----
   { id: 'doubleTrouble', cat: 1, name: 'Double Trouble', desc: 'Play 10 doubles in one game', tiers: T100 },
-  { id: 'doubleDown', cat: 1, name: 'Double Down', desc: 'Play 5 doubles in one hand', tiers: T50 },
+  { id: 'doubleDown', cat: 1, name: 'Double Down', desc: 'Play 4 doubles in one hand', tiers: T50 },
   { id: 'dirtyDeal', cat: 1, name: 'Dirty Deal', desc: 'Be dealt 3+ doubles in one hand', tiers: [1, 50, 100, 250, 500] },
   { id: 'dominoRally', cat: 1, name: 'Domino Rally', desc: 'Score on 3 turns in a row (Fives)', tiers: T250, fives: true },
   { id: 'noDraw', cat: 1, name: 'No Draw Necessary', desc: 'Win a game without drawing a tile (Fives or Draw)', tiers: [1], medal: 'silver', notBlock: true },
@@ -67,6 +68,11 @@ export const ACHIEVEMENTS = [
   { id: 'bookends', cat: 2, name: 'Bookends', desc: 'Score 20 by playing the double-4 with the double-6 showing on an end (or the double-6 with the double-4 showing)', tiers: T250, fives: true },
   { id: 'toTheBank', cat: 2, name: 'Heading to the Bank', desc: 'Go out on a play that scores 20+ points', tiers: T250, fives: true },
   { id: 'triplePlay', cat: 2, name: 'The Trifecta', desc: 'Score with your last tile, collect the pips left in opponents’ hands, then score 5+ with the opening tile of the next hand', tiers: T250, fives: true },
+  { id: 'simpleMath', cat: 2, name: 'Simple Math', desc: 'Score when every open end shows a 5 (4+ ends)', tiers: T250, fives: true },
+  { id: 'fourFive', cat: 2, name: 'The 4-Five Points', desc: 'Score with a 5 showing on all four ends (a 5-5 spinner counts too)', tiers: T250, fives: true },
+  { id: 'cheapPoints', cat: 2, name: 'Cheap Points', desc: 'Right after someone else scores, score again by playing the spinner-0 or spinner-5 on the spinner', tiers: T250, fives: true },
+  { id: 'reallyCheap', cat: 2, name: 'Really Cheap Points', desc: 'Right after someone else scores, score again with the double-blank', tiers: T250, fives: true },
+  { id: 'theNull', cat: 2, name: 'The Null', desc: 'Go out with a play that leaves the open ends adding up to zero', tiers: T250 },
   { id: 'doubledUpOn', cat: 2, name: 'Doubled Up On', desc: 'End a hand holding only doubles (3+)', tiers: T50 },
 
   // ---- Evil Genius / Opponent Torment ----
@@ -84,8 +90,12 @@ export const ACHIEVEMENTS = [
   { id: 'soClose', cat: 3, name: 'So Close, Yet So Far', desc: 'Draw 3+ tiles when down to your last one', tiers: TFAST, notBlock: true },
 
   // ---- Funny / Unusual ----
-  { id: 'butterfingers', cat: 4, name: 'Butterfingers', desc: 'Draw 5+ tiles in one hand', tiers: T250, notBlock: true },
-  { id: 'hoarder', cat: 4, name: 'Hoarder', desc: 'Finish a hand with 7+ tiles', tiers: T250, notBlock: true },
+  { id: 'butterfingers', cat: 4, name: 'Butterfingers', desc: 'Draw 4 tiles in one hand (only the highest of Butterfingers / Stock Piler / Hoarder counts)', tiers: T250, notBlock: true },
+  { id: 'stockPiler', cat: 4, name: 'Stock Piler', desc: 'Draw 5 tiles in one hand', tiers: T250, notBlock: true },
+  { id: 'hoarder', cat: 4, name: 'Hoarder', desc: 'Draw 6+ tiles in one hand', tiers: T250, notBlock: true },
+  { id: 'graveRobber', cat: 4, name: 'The Grave Robber', desc: 'In one turn, take every tile from a boneyard holding 5+', tiers: T250, notBlock: true },
+  { id: 'greatGobbler', cat: 4, name: 'The Great Gobbler', desc: 'In one turn, drain the boneyard of every tile it started the hand with', tiers: T250, notBlock: true },
+  { id: 'easyStreet', cat: 4, name: 'Easy Street', desc: 'Play a hand where nobody draws a tile', tiers: T250, notBlock: true },
   { id: 'doubleDisaster', cat: 4, name: 'Double Disaster', desc: 'Finish a hand holding 3+ doubles', tiers: TFAST },
   { id: 'longGame', cat: 4, name: 'The Long Game', desc: 'Play a game lasting 12+ hands', tiers: T250 },
   { id: 'soCloseLose', cat: 4, name: 'So Close!', desc: 'Lose by 1 point (5 in Fives)', tiers: T50 },
@@ -93,7 +103,6 @@ export const ACHIEVEMENTS = [
   { id: 'brickWall', cat: 4, name: 'Brick Wall', desc: '5 blocked hands in one game', tiers: TFAST },
   { id: 'lonelyOne', cat: 4, name: "1 Isn't the Loneliest Number", desc: 'Leave only 1s showing on 3+ open ends', tiers: T250, fives: true },
   { id: 'satanist', cat: 4, name: 'The Satanist', desc: 'Leave only 6s showing on 3+ open ends', tiers: T250, fives: true },
-  { id: 'godIsGreat', cat: 4, name: 'God Is Great', desc: 'Leave only 7s showing on 3+ open ends (needs a set with 7s)', tiers: T250, fives: true },
   { id: 'kindaSuck', cat: 4, name: 'You Kinda Suck At This', desc: 'Lose 100 games', tiers: [100], medal: 'platinum', life: 'losses' },
   { id: 'godsAngry', cat: 4, name: 'The Domino Gods Are Angry', desc: 'Lose 5 games in a row', tiers: T50 },
   { id: 'cheap', cat: 4, name: 'Cheap Bastard', desc: 'Lose a hand holding only the double-blank', tiers: TFAST },
@@ -160,8 +169,10 @@ export class GameTracker {
   }
   bump(id, by = 1) { this.counts[id] = (this.counts[id] || 0) + by; }
 
-  newHand() {
-    this.h = { doubles: 0, draws: 0, jackpots: 0, myScoreStreak: 0, chain: [], denied: false };
+  newHand(game) {
+    this.lastPlay = null;
+    this.h = { doubles: 0, draws: 0, jackpots: 0, myScoreStreak: 0, chain: [], denied: false,
+      anyDraw: false, boneStart: game && game.s ? game.s.boneyard.length : 0, ended: false };
     this.turnDraws = Array(this.n).fill(0);
     this.turnStartSize = Array(this.n).fill(null);
   }
@@ -190,6 +201,7 @@ export class GameTracker {
         const p = ev.player;
         if (this.turnDraws[p] === 0) this.turnStartSize[p] = s.players[p].hand.length - 1;
         this.turnDraws[p]++;
+        this.h.anyDraw = true;
         break;
       }
       case 'play':
@@ -210,11 +222,14 @@ export class GameTracker {
         } else {
           if (startSize === 1 && d >= 3) this.bump('soClose');
           this.h.draws += d; this.g.draws += d;
-          if (this.h.draws >= 5 && this.h.draws - d < 5) this.bump('butterfingers');
+          if (d > 0 && s.boneyard.length === 0) {
+            if (d >= 5) this.bump('graveRobber');
+            if (d === this.h.boneStart) this.bump('greatGobbler');
+          }
         }
         this.turnDraws[p] = 0; this.turnStartSize[p] = null;
         this.lastActor = p; this.lastWasPlay = ev.type === 'play';
-        if (ev.type === 'play') this.onPlay(ev, game);
+        if (ev.type === 'play') { this.onPlay(ev, game); this.lastPlay = { player: p, points: ev.points || 0 }; }
         else this.h.chain = [];
         break;
       }
@@ -241,14 +256,32 @@ export class GameTracker {
         if (exposed) this.bump('bookends');
       }
       if (handEmpty && ev.points >= 20) this.bump('toTheBank');
+      const board = game.s.board;
+      if (ev.points > 0) {
+        const open = openEnds(board).map((e) => e.value);
+        if (open.length >= 4 && open.every((v) => v === 5)) this.bump('simpleMath');
+        const se = scoringEnds(board);
+        if (se.length === 4 && se.every((e) => e.value === 5)) this.bump('fourFive');
+        const prev = this.lastPlay;
+        const piggy = prev && prev.player !== me && prev.points > 0;
+        const node = board.nodes[ev.nodeId];
+        const parent = node && node.parent !== null ? board.nodes[node.parent] : null;
+        if (piggy && parent && parent.spinner) {
+          const sv = parent.tile[0];
+          const other = t[0] === sv ? t[1] : t[0];
+          if ((t[0] === sv || t[1] === sv) && (other === 0 || other === 5)) this.bump('cheapPoints');
+        }
+        if (piggy && t[0] === 0 && t[1] === 0) this.bump('reallyCheap');
+      }
+      if (handEmpty && endsTotal(board) === 0) this.bump('theNull');
       // Every open end showing the same number (3+ ends)
       const ends = openEnds(game.s.board).map((e) => e.value);
       if (ends.length >= 3 && ends.every((v) => v === ends[0])) {
-        const id = { 1: 'lonelyOne', 6: 'satanist', 7: 'godIsGreat' }[ends[0]];
+        const id = { 1: 'lonelyOne', 6: 'satanist' }[ends[0]];
         if (id) this.bump(id);
       }
       this.lastScoredOut = handEmpty && ev.points > 0;
-      if (dbl) { this.h.doubles++; this.g.doubles++; if (this.h.doubles === 5) this.bump('doubleDown'); }
+      if (dbl) { this.h.doubles++; this.g.doubles++; if (this.h.doubles === 4) this.bump('doubleDown'); }
       if (dbl && t[0] === 1) this.bump('snakeEyes');
       if (dbl && t[0] === 6) this.bump('doubleSixClub');
       if (ev.points >= 25) { this.bump('jackpot'); this.h.jackpots++; if (this.h.jackpots === 2) this.bump('doubleJackpot'); }
@@ -263,7 +296,18 @@ export class GameTracker {
     if (ev.points) this.deficit(game);
   }
 
+  /** Butterfingers / Stock Piler / Hoarder: only the highest for the hand. */
+  drawTier() {
+    if (this.h.tierDone) return;
+    this.h.tierDone = true;
+    const d = this.h.draws;
+    if (d >= 6) this.bump('hoarder'); else if (d === 5) this.bump('stockPiler'); else if (d === 4) this.bump('butterfingers');
+  }
+
   onHandEnd(ev, game) {
+    this.h.ended = true;
+    this.drawTier();
+    if (!this.h.anyDraw && this.h.boneStart > 0) this.bump('easyStreet');
     const me = this.me;
     const mine = ev.hands[me];
     const isDbl = (t) => t[0] === t[1];
@@ -284,7 +328,6 @@ export class GameTracker {
       if (mine.length === 1 && mine[0][0] === 0 && mine[0][1] === 0) this.bump('cheap');
     }
     this.stuckWith66 = mine.some((t) => t[0] === 6 && t[1] === 6);
-    if (mine.length >= 7) this.bump('hoarder');
     if (mine.filter(isDbl).length >= 3) this.bump('doubleDisaster');
     if (mine.length >= 3 && mine.every(isDbl)) this.bump('doubledUpOn');
     if (mine.length === 2 && mine.some((t) => isDbl(t) && t[0] === 6) && mine.some((t) => Math.min(...t) === 0 && Math.max(...t) === 6)) this.bump('devilsWork');
@@ -317,6 +360,7 @@ export function commitGame(tracker, game, store = globalThis.localStorage) {
   const won = s.winner === me;
   const myScore = s.players[me].score;
   const opps = s.players.filter((p) => p.idx !== me);
+  if (!tracker.h.ended) tracker.drawTier();
   const c = { ...tracker.counts };
   const bump = (id, by = 1) => { c[id] = (c[id] || 0) + by; };
   const L = rec.life;
@@ -334,7 +378,7 @@ export function commitGame(tracker, game, store = globalThis.localStorage) {
     if (tracker.g.maxDeficit >= 50) bump('comebackNobody');
     if (opps.some((p) => p.level === 'expert')) { bump('davidGoliath'); L.winsExpert++; }
     if (opps.some((p) => p.level === 'beginner')) L.winsBeginner++;
-    if (opps.some((p) => myScore - p.score >= 100)) bump('humiliation');
+    if (opps.some((p) => myScore - p.score >= 100)) bump('domination');
     if (s.mode !== 'block' && tracker.g.draws === 0) bump('noDraw');
     if (myScore === s.target) bump('precision');
     if (opps.every((p) => p.score === 0)) bump('shutout');
@@ -350,6 +394,7 @@ export function commitGame(tracker, game, store = globalThis.localStorage) {
     if (L.lossStreak === 5) bump('godsAngry');
     const w = s.players[s.winner];
     if (w && w.score - myScore === (s.mode === 'fives' ? 5 : 1)) bump('soCloseLose');
+    if (w && w.score - myScore >= 100) bump('humiliation');
   }
   L.lastWinner = won ? 'you' : (s.players[s.winner] ? (s.players[s.winner].rosterId || s.players[s.winner].name) : null);
   if (tracker.g.doubles >= 10) bump('doubleTrouble');

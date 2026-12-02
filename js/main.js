@@ -279,18 +279,23 @@ function step() {
   setTimeout(() => cpuAct(), delay);
 }
 
+let drawingIdx = null;      // computer player currently pulling tiles from the boneyard
+
 function cpuAct() {
   const p = game.current;
   if (game.legalMovesFor().length) {
+    drawingIdx = null;
     const m = chooseMove(game, p.level);
     game.play(m);
     render();
     setTimeout(step, 250);
   } else if (game.canDraw()) {
+    drawingIdx = p.idx;
     game.draw();
     render();
     setTimeout(cpuAct, 380);
   } else {
+    drawingIdx = null;
     game.pass();
     render();
     setTimeout(step, 450);
@@ -443,6 +448,12 @@ function renderDocks() {
     d.innerHTML = `${pic}<div class="who"><span class="nm"></span><span class="lv">${LEVEL_NAMES[p.level]}</span>` +
       `<span class="sc">${odo(p)}</span><span class="count">${p.hand.length} tile${p.hand.length === 1 ? '' : 's'}</span></div><div class="backs" title="${p.hand.length} tiles">${backs}</div>`;
     d.querySelector('.nm').textContent = p.name;
+    if (p.idx === drawingIdx && p.idx === s.turn && !s.handOver) {
+      const tag = document.createElement('div');
+      tag.className = 'drawing-tag';
+      tag.textContent = 'Drawing tiles…';
+      d.appendChild(tag);
+    }
     table.appendChild(d);
   }
   table.classList.toggle('big-icons', display.icons === 'large');

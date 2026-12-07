@@ -225,6 +225,16 @@ function showAbout() {
 }
 
 // =====================================================================
+// Seats
+// =====================================================================
+// Each device plays one seat. In a solo game you're always seat 0 and everyone
+// else is a computer player. Online games add remote players: real people
+// playing from another device, whose moves arrive through receiveMove().
+let mySeat = 0;
+const isMe = (p) => !!p && p.idx === mySeat;
+const isRemote = (p) => !!p && !!p.remote;
+
+// =====================================================================
 // Game flow
 // =====================================================================
 function startGame() {
@@ -237,7 +247,8 @@ function startGame() {
   const seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
   game = new Game({ mode: setup.mode, spinnerRule: setup.spinnerRule, players, target: setup.target }, makeRng(seed()), makeRng(seed()));
   game.onEvent = onEvent;
-  tracker = new GameTracker(game, 0);
+  mySeat = 0;
+  tracker = new GameTracker(game, mySeat);
   resetRolls();
   recorded = false; newMedals = []; gloatShown = false; turnDraws = {};
   allPlays = [];
@@ -254,9 +265,20 @@ function newHand() {
   const s = game.s;
   if (s.mustLead) {
     const who = s.players[s.turn];
-    status(`${who.human ? 'You lead' : who.name + ' leads'} with the ${s.mustLead[0]}-${s.mustLead[1]}.`);
-  } else status(`${game.current.human ? 'Your' : game.current.name + '’s'} lead.`);
-  setTimeout(step, 700);
+    status(`${isMe(who) ? 'You lead' : who.name + ' leads'} with the ${s.mustLead[0]}-${s.mustLead[1]}.`);
+  } else status(`${isMe(game.current) ? 'Your' : game.current.name + '’s'} lead.`);
+  busy = true;           // your tiles unlock when the hand actually begins
+  nextTurn(step, 700);
+}
+
+// There is only ever one pending "what happens next" timer. Scheduling a new one
+// cancels the old, so two turn cycles can never run at once. (Before this, playing
+// within 0.7s of a new hand started a second cycle, and a computer player could
+// then move from your hand.)
+let turnTimer = null;
+function nextTurn(fn, ms) {
+  clearTimeout(turnTimer);
+  turnTimer = setTimeout(() => { turnTimer = null; if (game) fn(); }, ms);
 }
 
 function step() {
@@ -264,9 +286,14 @@ function step() {
   if (s.gameOver) return showGameOver();
   if (s.handOver) return showHandOver();
   const p = game.current;
-  busy = !p.human;
+  busy = !isMe(p);
   render();
-  if (p.human) {
+  if (isRemote(p)) {
+    // Another device's turn: nothing to do until their move arrives.
+    status(`Waiting for ${p.name}…`);
+    return;
+  }
+  if (isMe(p)) {
     const moves = game.legalMovesFor();
     if (moves.length === 1 && s.board.nodes.length === 0) { selected = tileId(moves[0].tile); render(); }
     if (!moves.length) status(game.canDraw() ? 'No play — draw from the boneyard.' : 'No play and nothing to draw — pass.');
@@ -276,7 +303,7 @@ function step() {
     return;
   }
   const delay = p.level === 'expert' ? 450 : 750;
-  setTimeout(() => cpuAct(), delay);
+  nextTurn(cpuAct, delay);
 }
 
 // Every move in a game goes through act() as plain data: { type: 'play' | 'draw' | 'pass', ... }.
@@ -290,26 +317,42 @@ let drawingIdx = null;      // computer player currently pulling tiles from the 
 
 function cpuAct() {
   const p = game.current;
+  if (game.s.handOver || isMe(p) || isRemote(p)) return step(); // not a computer's turn after all
   if (game.legalMovesFor().length) {
     drawingIdx = null;
     const m = chooseMove(game, p.level);
     act({ type: 'play', move: m });
     render();
-    setTimeout(step, 250);
+    nextTurn(step, 250);
   } else if (game.canDraw()) {
     drawingIdx = p.idx;
     act({ type: 'draw' });
     render();
-    setTimeout(cpuAct, 380);
+    nextTurn(cpuAct, 380);
   } else {
     drawingIdx = null;
     act({ type: 'pass' });
     render();
-    setTimeout(step, 450);
+    nextTurn(step, 450);
   }
 }
 
-const myTurnNow = () => game && !busy && !game.s.handOver && game.current.human;
+const myTurnNow = () => game && !busy && !game.s.handOver && isMe(game.current);
+
+/**
+ * A move from a remote player's device. Ignored unless it really is that player's
+ * turn; an illegal move is refused by the engine and leaves the game unchanged.
+ * Returns true if the move was applied.
+ */
+function receiveMove(seat, action) {
+  const p = game && game.current;
+  if (!p || game.s.handOver || p.idx !== seat || !isRemote(p)) return false;
+  try { act(action); } catch (e) { console.warn('Refused move from', p.name, e.message); return false; }
+  drawingIdx = action.type === 'draw' ? p.idx : null;
+  render();
+  nextTurn(step, 250);
+  return true;
+}
 
 function humanPlay(move) {
   if (!myTurnNow()) return;
@@ -317,7 +360,7 @@ function humanPlay(move) {
   selected = null;
   act({ type: 'play', move });
   render();
-  setTimeout(step, 250);
+  nextTurn(step, 250);
 }
 
 function onEvent(ev, g) {
@@ -334,21 +377,21 @@ function onEvent(ev, g) {
     if (ev.type === 'play' && ev.points > 20) say(ev.player, 'bigScore');
   }
   const who = ev.player != null ? s.players[ev.player] : null;
-  const nm = who ? (who.human ? 'You' : who.name) : '';
+  const nm = who ? (isMe(who) ? 'You' : who.name) : '';
   switch (ev.type) {
     case 'play':
       allPlays.push(ev);
       passed.delete(ev.player);
-      if (ev.points) toast(`${nm} ${who.human ? 'score' : 'scores'} ${ev.points}!`, ev.player);
+      if (ev.points) toast(`${nm} ${isMe(who) ? 'score' : 'scores'} ${ev.points}!`, ev.player);
       status(`${nm} played ${ev.tile[0]}-${ev.tile[1]}${ev.drew ? ` after drawing ${ev.drew}` : ''}${ev.spinner && s.board.nodes.length > 1 ? ' — a spinner!' : ''}.`);
       break;
     case 'draw':
-      if (!who.human) status(`${nm} draws… (${ev.left} left)`);
+      if (!isMe(who)) status(`${nm} draws… (${ev.left} left)`);
       break;
     case 'pass':
       passed.add(ev.player);
-      if (!who.human) toast(`${nm} passes`, ev.player);
-      status(`${nm} ${who.human ? 'pass' : 'passes'}.`);
+      if (!isMe(who)) toast(`${nm} passes`, ev.player);
+      status(`${nm} ${isMe(who) ? 'pass' : 'passes'}.`);
       break;
     default: break;
   }
@@ -435,7 +478,7 @@ function renderDocks() {
   const s = game.s;
   const table = $('table');
   for (const d of table.querySelectorAll('.dock')) d.remove();
-  const me = s.players.find((p) => p.human);
+  const me = s.players[mySeat];
   const n = s.players.length;
   const spots = SEAT_SPOTS[n - 1];
   const used = new Set();
@@ -452,7 +495,7 @@ function renderDocks() {
       (p.hand.length > shown ? `<em>+${p.hand.length - shown}</em>` : '');
     // Large style: the full portrait stands on top of the card (initial circle if there's no picture)
     const pic = big && p.image ? `<img class="portrait" src="${p.image}" alt="">` : avatarHtml(p);
-    d.innerHTML = `${pic}<div class="who"><span class="nm"></span><span class="lv">${LEVEL_NAMES[p.level]}</span>` +
+    d.innerHTML = `${pic}<div class="who"><span class="nm"></span><span class="lv">${isRemote(p) ? 'Online' : LEVEL_NAMES[p.level]}</span>` +
       `<span class="sc">${odo(p)}</span><span class="count">${p.hand.length} tile${p.hand.length === 1 ? '' : 's'}</span></div><div class="backs" title="${p.hand.length} tiles">${backs}</div>`;
     d.querySelector('.nm').textContent = p.name;
     if (p.idx === drawingIdx && p.idx === s.turn && !s.handOver) {
@@ -475,7 +518,7 @@ function renderDocks() {
   $('handBadge').classList.toggle('hidden', !showEnds);
   // Everyone's score, bottom-left of the table
   $('scoreBadge').innerHTML = s.players.map((p) =>
-    `<span class="sb"><span class="sb-n">${esc(p.human ? (p.name || 'You') : p.name)}</span> ${odo(p)}</span>`).join('<span class="sb-dot">·</span>');
+    `<span class="sb"><span class="sb-n">${esc(isMe(p) ? (p.name || 'You') : p.name)}</span> ${odo(p)}</span>`).join('<span class="sb-dot">·</span>');
   $('info').innerHTML = `${MODES[s.mode].name}${s.mode === 'fives' && s.spinnerRule === 'all' ? ' (all spin)' : ''} to ${s.target} · Hand ${s.handNo}${ends}${bone}`;
   $('me').className = s.turn === me.idx && !s.handOver ? 'turn' : '';
   $('me').innerHTML = `${avatarHtml(me)}<div class="who"><span class="nm"></span><span class="sc">${odo(me)}</span></div>`;
@@ -495,7 +538,7 @@ function renderBoard() {
   const ghosts = [];
   const me = game.current;
   ghostEls = [];
-  if (me.human && !s.handOver && selected) {
+  if (isMe(me) && !s.handOver && selected) {
     const ends = openEnds(s.board);
     for (const m of game.legalMovesFor().filter((mv) => tileId(mv.tile) === selected)) {
       const end = ends.find((e) => e.nodeId === m.nodeId && e.slot === m.slot);
@@ -569,7 +612,7 @@ function pointsIf(m) {
 
 function renderHand() {
   const s = game.s;
-  const me = s.players.find((p) => p.human);
+  const me = s.players[mySeat];
   const hand = $('hand');
   hand.innerHTML = '';
   const myTurn = s.turn === me.idx && !s.handOver && !busy;
@@ -768,7 +811,7 @@ $('btnPass').onclick = () => {
   busy = true;
   act({ type: 'pass' });
   render();
-  setTimeout(step, 300);
+  nextTurn(step, 300);
 };
 
 let toastTimer = null;
@@ -781,8 +824,8 @@ function toast(msg, idx = null) {
   t.style.setProperty('--tx', '-50%');
   const table = $('table'), tr = table.getBoundingClientRect();
   const p = idx != null && game ? game.s.players[idx] : null;
-  const dock = p && !p.human ? table.querySelector(`.dock[data-idx="${idx}"]`) : null;
-  if (p && p.human) {
+  const dock = p && !isMe(p) ? table.querySelector(`.dock[data-idx="${idx}"]`) : null;
+  if (isMe(p)) {
     const m = $('me').getBoundingClientRect();
     t.style.left = `${Math.max(90, m.left - tr.left + m.width / 2)}px`;
     t.style.top = 'auto'; t.style.bottom = '54px';
@@ -825,8 +868,8 @@ function fillMiniHands(r) {
 function handHeadline(r) {
   const s = game.s;
   const w = r.winner != null ? s.players[r.winner] : null;
-  if (r.reason === 'domino') return `${w.human ? 'You' : esc(w.name)} dominoed${r.award ? ` for <b class="gold">${r.award}</b>` : ''}!`;
-  if (r.reason === 'blocked') return w ? `Blocked — ${w.human ? 'you have' : esc(w.name) + ' has'} the low count (<b class="gold">+${r.award}</b>)` : 'Blocked — tie for low count, no points';
+  if (r.reason === 'domino') return `${isMe(w) ? 'You' : esc(w.name)} dominoed${r.award ? ` for <b class="gold">${r.award}</b>` : ''}!`;
+  if (r.reason === 'blocked') return w ? `Blocked — ${isMe(w) ? 'you have' : esc(w.name) + ' has'} the low count (<b class="gold">+${r.award}</b>)` : 'Blocked — tie for low count, no points';
   return 'Hand over';
 }
 
@@ -846,19 +889,21 @@ function showGameOver() {
   const w = s.players[s.winner];
   if (!recorded) {
     recorded = true;
-    const human = s.players.findIndex((p) => p.human);
+    const human = mySeat;
     let best = 0, doms = 0, handsWon = 0;
     for (const h of s.history) { if (h.winner === human) { handsWon++; if (h.reason === 'domino') doms++; } }
     for (const ev of allPlays) if (ev.player === human) best = Math.max(best, ev.points || 0);
-    recordGame({ mode: s.mode, spinnerRule: s.spinnerRule, players: s.players, winner: s.winner,
+    // Stats are kept for this device's player only
+    const statPlayers = s.players.map((p) => ({ ...p, human: isMe(p) }));
+    recordGame({ mode: s.mode, spinnerRule: s.spinnerRule, players: statPlayers, winner: s.winner,
       scores: s.players.map((p) => p.score), hands: s.handNo, dominoes: doms, bestPlay: best, handsWon, target: s.target });
     allPlays = [];
     if (tracker) newMedals = commitGame(tracker, game);
   }
-  const human = s.players.find((p) => p.human);
+  const human = s.players[mySeat];
   const corey = s.players.find((p) => p.loseImage);
   if (corey && s.winner !== human.idx && !gloatShown) { gloatShown = true; showGloat(corey); }
-  const head = s.winner === null ? 'Game over' : w.human ? 'You win! 🎉' : `${esc(w.name)} wins`;
+  const head = s.winner === null ? 'Game over' : isMe(w) ? 'You win! 🎉' : `${esc(w.name)} wins`;
   // What the computer players say about the result
   const quotes = s.players.filter((p) => !p.human).map((p) => {
     const line = p.idx === s.winner ? lineFor(p.rosterId, 'win')
@@ -966,6 +1011,7 @@ function showGloat(p) {
 
 function toSetup() {
   hideOverlay();
+  clearTimeout(turnTimer);
   game = null; allPlays = [];
   $('game').classList.add('hidden');
   $('setup').classList.remove('hidden');

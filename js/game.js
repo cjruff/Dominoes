@@ -25,7 +25,9 @@ export function handSize(nPlayers, mode) {
 }
 
 /**
- * opts: { mode, spinnerRule, players:[{name, human, level, personality}], target, seed }
+ * opts: { mode, spinnerRule, players:[{name, human, remote, level, personality}], target, seed }
+ *   human  : a real person (on this device or another one)
+ *   remote : a real person playing from another device (online play)
  */
 export class Game {
   /**
@@ -43,7 +45,7 @@ export class Game {
       spinnerRule: mode === 'fives' ? (opts.spinnerRule || 'first') : 'none',
       target: opts.target || MODES[mode].defaultTarget,
       players: opts.players.map((p, i) => ({
-        idx: i, name: p.name, human: !!p.human, level: p.level || 'medium',
+        idx: i, name: p.name, human: !!p.human || !!p.remote, remote: !!p.remote, level: p.level || 'medium',
         personality: p.personality || null, portrait: p.portrait || null, image: p.image || null, rosterId: p.rosterId || null,
         loseImage: p.loseImage || null, score: 0, hand: [],
       })),

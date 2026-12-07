@@ -125,6 +125,23 @@ export class Game {
 
   // ---------- turn actions ----------
 
+  /**
+   * The single way to make a move. An action is plain data, so the same action
+   * can come from a tap, a computer player, or (for online play) another device:
+   *   { type: 'play', move: { tile, nodeId, slot } }
+   *   { type: 'draw', index }   index = which face-down boneyard tile (optional)
+   *   { type: 'pass' }
+   * Returns whatever the underlying move returns (the drawn tile for 'draw').
+   */
+  apply(action) {
+    switch (action && action.type) {
+      case 'play': return this.play(action.move);
+      case 'draw': return this.draw(action.index ?? null);
+      case 'pass': return this.pass();
+      default: throw new Error(`Unknown action ${JSON.stringify(action)}`);
+    }
+  }
+
   legalMovesFor(pIdx = this.s.turn) {
     const s = this.s;
     const p = s.players[pIdx];

@@ -279,6 +279,13 @@ function step() {
   setTimeout(() => cpuAct(), delay);
 }
 
+// Every move in a game goes through act() as plain data: { type: 'play' | 'draw' | 'pass', ... }.
+// Today it's applied straight to the game on this device. For online play, this is
+// the one place that will also send the move to (or take it from) the other device.
+function act(action) {
+  return game.apply(action);
+}
+
 let drawingIdx = null;      // computer player currently pulling tiles from the boneyard
 
 function cpuAct() {
@@ -286,17 +293,17 @@ function cpuAct() {
   if (game.legalMovesFor().length) {
     drawingIdx = null;
     const m = chooseMove(game, p.level);
-    game.play(m);
+    act({ type: 'play', move: m });
     render();
     setTimeout(step, 250);
   } else if (game.canDraw()) {
     drawingIdx = p.idx;
-    game.draw();
+    act({ type: 'draw' });
     render();
     setTimeout(cpuAct, 380);
   } else {
     drawingIdx = null;
-    game.pass();
+    act({ type: 'pass' });
     render();
     setTimeout(step, 450);
   }
@@ -308,7 +315,7 @@ function humanPlay(move) {
   if (!myTurnNow()) return;
   busy = true;
   selected = null;
-  game.play(move);
+  act({ type: 'play', move });
   render();
   setTimeout(step, 250);
 }
@@ -734,7 +741,7 @@ function showBoneyard() {
     if (closing || taken.has(k) || !myTurnNow() || !game.canDraw()) return;
     const idx = s.boneyard.indexOf(slots[k]);
     if (idx < 0) return;
-    const t = game.draw(idx);
+    const t = act({ type: 'draw', index: idx });
     taken.set(k, t);
     draw();
     const slotEl = $('panel').querySelector(`.by-slot[data-k="${k}"]`);
@@ -759,7 +766,7 @@ function showBoneyard() {
 $('btnPass').onclick = () => {
   if (!myTurnNow() || !game.mustPass()) return;
   busy = true;
-  game.pass();
+  act({ type: 'pass' });
   render();
   setTimeout(step, 300);
 };

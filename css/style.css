@@ -615,3 +615,6 @@ button.by-slot:hover { transform: translateY(-5px); filter: drop-shadow(0 0 8px 
 .join-msg { min-height: 1.3em; font-size: 14px; }
 .wait-host { text-align: center; font-size: 14px; opacity: .85; margin-top: 12px; }
 .link-name { text-align: center; font-style: italic; }
+#hostLost { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; padding: 12px; z-index: 40; }
+#hostLost .panel { width: min(460px, 100%); text-align: center; }
+.lost-count { font-size: 15px; opacity: .85; }

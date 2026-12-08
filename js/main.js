@@ -536,7 +536,7 @@ function renderDocks() {
       (p.hand.length > shown ? `<em>+${p.hand.length - shown}</em>` : '');
     // Large style: the full portrait stands on top of the card (initial circle if there's no picture)
     const pic = big && p.image ? `<img class="portrait" src="${p.image}" alt="">` : avatarHtml(p);
-    d.innerHTML = `${pic}<div class="who"><span class="nm"></span><span class="lv">${isRemote(p) ? 'Online' : LEVEL_NAMES[p.level]}</span>` +
+    d.innerHTML = `${pic}<div class="who"><span class="nm"></span><span class="lv">${p.human && !isMe(p) ? (online && online.offline && online.offline.has(p.idx) ? 'Offline' : 'Online') : LEVEL_NAMES[p.level]}</span>` +
       `<span class="sc">${odo(p)}</span><span class="count">${p.hand.length} tile${p.hand.length === 1 ? '' : 's'}</span></div><div class="backs" title="${p.hand.length} tiles">${backs}</div>`;
     d.querySelector('.nm').textContent = p.name;
     if (p.idx === drawingIdx && p.idx === s.turn && !s.handOver) {
@@ -1265,7 +1265,7 @@ function hostOnline() {
     seats.push({ kind: 'open', name: c.name, level: c.level, photo: c.portrait });
   }
   const settings = { mode: setup.mode, spinnerRule: setup.spinnerRule, target: setup.target, players: setup.players };
-  online = { role: 'host', code, outbox: [] };
+  online = { role: 'host', code, outbox: [], offline: new Map(), offlineTimers: {} };
   online.room = new HostRoom(code, seats, settings, {
     onReady: () => { online.room.ready = true; if (!game && $('olHostMsg')) $('olHostMsg').textContent = ''; },
     onError: (e) => {
@@ -1278,15 +1278,8 @@ function hostOnline() {
     onLobby: () => { if (!game) showHostLobby(); },
     onMove: (seat, action) => { if (!receiveMove(seat, action)) publish(seat); }, // refused: resend so they can try again
     onRejoin: (seat) => { if (game) publish(seat); },
-    onLeave: (seat) => {
-      if (!game) return;
-      const p = game.s.players[seat];
-      p.remote = false; p.human = false; p.level = 'medium';
-      toast(`${p.name} left — a computer player takes over`, seat);
-      publish();
-      if (!game.s.handOver && game.s.turn === seat) nextTurn(step, 600);
-      render();
-    },
+    onLeave: (seat) => { if (game) replaceWithComputer(seat, 'left'); },
+    onPresence: (seat, connected) => hostPresence(seat, connected),
   });
   showHostLobby();
 }
@@ -1324,13 +1317,28 @@ function showHostLobby() {
 
 // ---------- Guest side ----------
 function showOnline() {
+  // Other players see this name, so "You" (the default) won't do online
+  const named = (setup.name || '').trim() && setup.name.trim().toLowerCase() !== 'you';
   showOverlay(`<h2>Play Online</h2>
     <p>Play with family on other phones or computers.</p>
-    <p class="st-note">Hosting uses the game, players and target from this screen, and your name and photo.</p>
+    <div class="field"><label for="olName">Your name</label>
+      <input id="olName" maxlength="16" autocomplete="off" value="${named ? esc(setup.name.trim()) : ''}" placeholder="What should the others call you?"></div>
+    <p class="join-msg" id="olNameMsg"></p>
+    <p class="st-note">Hosting uses the game, players and target from the main screen, and your photo.</p>
     <div class="buttons"><button class="btn primary" id="olHost">Host a game</button></div>
     <div class="buttons"><button class="btn" id="olJoin">Join a game</button><button class="btn" id="olBack">Back</button></div>`);
-  $('olHost').onclick = hostOnline;
-  $('olJoin').onclick = () => showJoin();
+  const nameOk = () => {
+    const n = $('olName').value.trim();
+    if (!n || n.toLowerCase() === 'you') { $('olNameMsg').textContent = 'Enter your name so the other players know who you are.'; $('olName').focus(); return false; }
+    setup.name = n;
+    $('inpName').value = n;
+    saveSetup(setup);
+    renderMyPhoto();
+    return true;
+  };
+  if (!named) setTimeout(() => $('olName') && $('olName').focus(), 50);
+  $('olHost').onclick = () => { if (nameOk()) hostOnline(); };
+  $('olJoin').onclick = () => { if (nameOk()) showJoin(); };
   $('olBack').onclick = hideOverlay;
 }
 
@@ -1370,16 +1378,109 @@ function joinOnline(code) {
     onError: (e) => { leaveOnline(); showJoin(`${esc(e.message)} Check your internet connection and try again.`, code); },
     onNoHost: () => { leaveOnline(); showJoin(`No game found with code <b>${code}</b>. Check the code, and that the host still has the room open.`, code); },
     onEnd: () => {
-      const over = game && game.s.gameOver;
-      const host = online && online.hostName;
-      leaveOnline();
-      if (over) return; // the result stays on screen
-      if (game) { game = null; $('game').classList.add('hidden'); $('setup').classList.remove('hidden'); renderSetup(); }
-      showOverlay(`<h2>Game ended</h2><p>${esc(host || 'The host')} closed the game.</p>
-        <div class="buttons"><button class="btn primary" id="olOk">OK</button></div>`);
-      $('olOk').onclick = hideOverlay;
+      if (game && game.s.gameOver) { leaveOnline(); return; } // the result stays on screen
+      guestGameEnded(`${online.hostName || 'The host'} closed the game.`);
     },
+    onReplaced: () => guestGameEnded('You were away too long, so a computer player took your seat.'),
+    onHostPresence: (connected) => guestHostPresence(connected),
   });
+}
+
+// ---------- Connections coming and going ----------
+
+/** Host: a guest's device dropped or came back. */
+function hostPresence(seat, connected) {
+  if (!game || !online || online.role !== 'host') return;
+  const p = game.s.players[seat];
+  if (!isRemote(p)) return; // a computer already took the seat
+  if (connected) {
+    if (!online.offline.has(seat)) return;
+    online.offline.delete(seat);
+    clearTimeout(online.offlineTimers[seat]);
+    if ($('olReplace') && Number($('olReplace').dataset.seat) === seat) hideOverlay();
+    toast(`${p.name} is back`, seat);
+    publish(seat); // catch them up on anything they missed
+  } else {
+    if (online.offline.has(seat)) return;
+    online.offline.set(seat, Date.now());
+    toast(`${p.name} lost connection`, seat);
+    offerReplaceLater(seat, 20000);
+  }
+  render();
+}
+
+function offerReplaceLater(seat, ms) {
+  clearTimeout(online.offlineTimers[seat]);
+  online.offlineTimers[seat] = setTimeout(() => offerReplace(seat), ms);
+}
+
+/** Host: ask whether to wait for a dropped player or let a computer play for them. */
+function offerReplace(seat) {
+  if (!game || !online || !online.offline.has(seat) || game.s.gameOver) return;
+  if (!$('overlay').classList.contains('hidden')) return offerReplaceLater(seat, 4000); // after the hand summary, menu, etc.
+  const p = game.s.players[seat];
+  showOverlay(`<h2>${esc(p.name)} lost connection</h2>
+    <p>They may be back in a moment, or their phone may have gone to sleep.</p>
+    <div class="buttons"><button class="btn primary" id="olReplace" data-seat="${seat}">Computer plays for ${esc(p.name)}</button></div>
+    <div class="buttons"><button class="btn" id="olWait">Keep waiting</button></div>`);
+  $('olReplace').onclick = () => { hideOverlay(); replaceWithComputer(seat, 'away'); };
+  $('olWait').onclick = () => { hideOverlay(); offerReplaceLater(seat, 30000); };
+}
+
+/** Host: a computer takes over a seat whose player left or dropped out. */
+function replaceWithComputer(seat, why) {
+  const p = game.s.players[seat];
+  if (!isRemote(p)) return;
+  online.offline.delete(seat);
+  clearTimeout(online.offlineTimers[seat]);
+  if (why === 'away') online.room.replaceSeat(seat); // tell their device, in case it comes back
+  p.remote = false; p.human = false; p.level = 'medium';
+  toast(`${p.name} ${why === 'left' ? 'left' : 'is away'} — a computer player takes over`, seat);
+  publish();
+  if (!game.s.handOver && game.s.turn === seat) nextTurn(step, 600);
+  render();
+}
+
+/** Guest: the host's device dropped or came back. */
+function guestHostPresence(connected) {
+  if (!online || online.role !== 'guest') return;
+  const name = online.hostName || 'the host';
+  if (connected) { stopHostLost(); return; }
+  if (online.lostTimer || (game && game.s.gameOver)) return;
+  let left = 60;
+  const box = document.createElement('div');
+  box.id = 'hostLost';
+  box.innerHTML = `<div class="panel"><h2>Lost connection to ${esc(name)}</h2>
+    <p>${game ? 'The game picks up where it left off if they come back.' : 'Waiting for them to come back…'}</p>
+    <p class="lost-count" id="lostCount"></p>
+    <div class="buttons"><button class="btn" id="lostLeave">Leave game</button></div></div>`;
+  document.body.appendChild(box);
+  const tick = () => {
+    if (left <= 0) return guestGameEnded(`${name} didn't come back, so the game has ended.`);
+    $('lostCount').textContent = `Waiting ${left} second${left === 1 ? '' : 's'}…`;
+    left--;
+  };
+  tick();
+  online.lostTimer = setInterval(tick, 1000);
+  $('lostLeave').onclick = () => guestGameEnded(null);
+}
+
+function stopHostLost() {
+  if (online) { clearInterval(online.lostTimer); online.lostTimer = null; }
+  const b = document.getElementById('hostLost');
+  if (b) b.remove();
+}
+
+/** Guest: this online game is over for us; back to the main screen, with a note if there is one. */
+function guestGameEnded(msg) {
+  stopHostLost();
+  leaveOnline();
+  clearTimeout(turnTimer);
+  if (game) { game = null; $('game').classList.add('hidden'); $('setup').classList.remove('hidden'); renderSetup(); }
+  if (!msg) return hideOverlay();
+  showOverlay(`<h2>Game ended</h2><p>${esc(msg)}</p>
+    <div class="buttons"><button class="btn primary" id="olOk">OK</button></div>`);
+  $('olOk').onclick = hideOverlay;
 }
 
 function showGuestLobby(info) {
@@ -1441,8 +1542,10 @@ function guestView(seat, view, evs) {
 
 function leaveOnline() {
   if (!online) return;
+  stopHostLost();
   const o = online;
   online = null;
+  for (const t of Object.values(o.offlineTimers || {})) clearTimeout(t);
   try { o.room.close(); } catch { /* already closed */ }
   if (o.pending) o.pending.resolve(null);
   mySeat = 0;

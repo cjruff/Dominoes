@@ -71,6 +71,7 @@ class LocalLink {
   }
   send(msg) { this.ch.postMessage(msg); }
   onMessage(fn) { this.handlers.push(fn); }
+  watch() { /* tabs on one computer: no connection tracking */ }
   close() { this.handlers = []; this.ch.close(); }
 }
 
@@ -117,6 +118,8 @@ class FirebaseLink {
   constructor(code, create) {
     this.handlers = [];
     this.queue = [];
+    this.watchers = [];
+    this.stops = [];
     this.ready = false;
     this.opened = this.open(code, create);
     this.opened.catch(() => {});
@@ -138,6 +141,16 @@ class FirebaseLink {
       if (!owner.exists()) throw new OnlineError('noRoom', 'No such room');
     }
     if (this.closed) return;
+    // Presence: rooms/<CODE>/present/<deviceId> exists while this device is connected.
+    // Firebase removes it by itself if the connection drops, even if the app was
+    // closed without warning. Re-armed every time the connection comes back.
+    this.present = fb.child(this.room, `present/${deviceId()}`);
+    this.stops.push(fb.onValue(fb.ref(fb.db, '.info/connected'), (snap) => {
+      if (snap.val() !== true || this.closed) return;
+      fb.onDisconnect(this.present).remove()
+        .then(() => fb.set(this.present, true))
+        .catch((e) => console.warn('Presence failed', e.code || e.message));
+    }));
     this.msgs = fb.child(this.room, 'msgs');
     const from = fb.push(this.msgs).key; // only messages sent from now on
     this.stop = fb.onChildAdded(fb.query(this.msgs, fb.orderByKey(), fb.startAt(from)), (snap) => {
@@ -145,8 +158,21 @@ class FirebaseLink {
       try { m = JSON.parse(snap.val().d); } catch { return; }
       for (const h of this.handlers) h(m);
     });
+    this.stops.push(this.stop);
     this.ready = true;
     for (const m of this.queue.splice(0)) this.send(m);
+    for (const w of this.watchers.splice(0)) this.watch(w.id, w.cb);
+  }
+
+  /** Call cb(true/false) when another device connects or drops. Only reports a drop
+   *  after that device has been seen connected, so a slow start isn't a drop. */
+  watch(id, cb) {
+    if (!this.ready) { this.watchers.push({ id, cb }); return; }
+    let seen = false;
+    this.stops.push(this.fb.onValue(this.fb.child(this.room, `present/${id}`), (snap) => {
+      if (this.closed) return;
+      if (snap.exists()) { seen = true; cb(true); } else if (seen) cb(false);
+    }));
   }
 
   send(msg) {
@@ -158,11 +184,12 @@ class FirebaseLink {
 
   /** removeRoom: the host deletes the room after telling everyone it ended. */
   close(removeRoom = false) {
-    const { fb, room, stop } = this;
+    const { fb, room } = this;
     setTimeout(() => {
       this.closed = true;
       this.handlers = [];
-      if (stop) stop();
+      for (const stop of this.stops) { try { stop(); } catch { /* already stopped */ } }
+      if (fb && this.present) fb.remove(this.present).catch(() => {});
       if (removeRoom && fb && room) fb.remove(room).catch(() => {});
     }, removeRoom ? 1500 : 300); // give the last message time to go out
   }
@@ -177,7 +204,7 @@ export function openLink(code, create = false) { return useLocal() ? new LocalLi
  * seats: [{ kind: 'me' | 'open' | 'cpu' | 'guest', name, photo, level, id }]
  *   seat 0 is always the host. 'open' seats become computer players at the start
  *   unless someone joins.
- * events: onLobby(seats)  onMove(seat, action)  onRejoin(seat)  onLeave(seat)
+ * events: onLobby(seats)  onMove(seat, action)  onRejoin(seat)  onLeave(seat)  onPresence(seat, connected)
  */
 export class HostRoom {
   constructor(code, seats, settings, events) {
@@ -190,6 +217,27 @@ export class HostRoom {
     this.link = openLink(code, true);
     this.link.onMessage((m) => this.handle(m));
     this.link.opened.then(() => this.events.onReady && this.events.onReady(), (e) => this.events.onError(e));
+    this.watched = new Set();
+    // Closing the app or tab: tell everyone right away, instead of leaving them waiting
+    this.onHide = () => { if (!this.closedAt) this.link.send({ t: 'end', from: this.me }); };
+    addEventListener('pagehide', this.onHide);
+  }
+
+  /** Follow a guest's connection (once per device). */
+  watchGuest(id) {
+    if (this.watched.has(id)) return;
+    this.watched.add(id);
+    this.link.watch(id, (connected) => {
+      const seat = this.seatOf(id);
+      if (seat < 0) return;
+      if (!connected && !this.started) { // dropped out of the lobby: free the seat
+        this.seats[seat] = this.seats[seat].was || { kind: 'open' };
+        this.sendLobby(); this.events.onLobby(this.seats);
+        this.watched.delete(id);
+        return;
+      }
+      if (this.started) this.events.onPresence(seat, connected);
+    });
   }
 
   seatOf(id) { return this.seats.findIndex((s) => s.kind === 'guest' && s.id === id); }
@@ -204,6 +252,7 @@ export class HostRoom {
         if (seat < 0) return this.link.send({ t: 'full', to: m.from, from: this.me });
         this.seats[seat] = { kind: 'guest', id: m.from, name: String(m.name || 'Guest').slice(0, 16), photo: m.photo || null, was: this.seats[seat] };
       }
+      this.watchGuest(m.from);
       this.sendLobby();
       this.events.onLobby(this.seats);
       if (this.started) this.events.onRejoin(seat);
@@ -234,13 +283,25 @@ export class HostRoom {
     const s = this.seats[seat];
     if (s && s.kind === 'guest') this.link.send({ t: 'view', to: s.id, from: this.me, seat, view, events: evs });
   }
+  /** A computer took over a dropped player's seat: tell their device, if it comes back. */
+  replaceSeat(seat) {
+    const s = this.seats[seat];
+    if (!s || s.kind !== 'guest') return;
+    this.link.send({ t: 'replaced', to: s.id, from: this.me });
+    this.seats[seat] = { ...s, kind: 'left' };
+  }
   guestSeats() { return this.seats.map((s, i) => (s.kind === 'guest' ? i : -1)).filter((i) => i >= 0); }
 
-  close() { try { this.link.send({ t: 'end', from: this.me }); } catch { /* closed */ } this.link.close(true); }
+  close() {
+    this.closedAt = Date.now();
+    removeEventListener('pagehide', this.onHide);
+    try { this.link.send({ t: 'end', from: this.me }); } catch { /* closed */ }
+    this.link.close(true);
+  }
 }
 
 // ---------- Guest ----------
-/** events: onLobby(info)  onView(seat, view, events)  onEnd()  onFull()  onNoHost()  onError(err) */
+/** events: onLobby(info)  onView(seat, view, events)  onEnd()  onFull()  onNoHost()  onError(err)  onHostPresence(connected)  onReplaced() */
 export class GuestRoom {
   constructor(code, name, photo, events) {
     this.code = code;
@@ -261,13 +322,18 @@ export class GuestRoom {
     if (m.to && m.to !== this.me) return;
     if (this.hostId && m.from !== this.hostId) return; // only listen to our host
     if (m.t === 'lobby') {
-      if (!this.hostId) { if (!m.seats.some((s) => s.id === this.me)) return; this.hostId = m.from; clearTimeout(this.noHost); }
+      if (!this.hostId) {
+        if (!m.seats.some((s) => s.id === this.me)) return;
+        this.hostId = m.from; clearTimeout(this.noHost);
+        this.link.watch(this.hostId, (connected) => this.events.onHostPresence && this.events.onHostPresence(connected));
+      }
       this.events.onLobby(m);
     } else if (m.t === 'view') {
       this.hostId = this.hostId || m.from;
       this.events.onView(m.seat, m.view, m.events || []);
     } else if (m.t === 'full') { clearTimeout(this.noHost); this.events.onFull(); }
     else if (m.t === 'end') this.events.onEnd();
+    else if (m.t === 'replaced') this.events.onReplaced();
   }
 
   sendMove(action) { this.link.send({ t: 'move', from: this.me, to: this.hostId, action }); }

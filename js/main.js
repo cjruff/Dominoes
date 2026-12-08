@@ -14,6 +14,7 @@ import { lineFor } from './personalities.js';
 import { BUILT_IN, allPlayers, byId, createPlayer, updatePlayer, deletePlayer, loadMe, saveMe } from './roster.js';
 import { pickPhoto } from './photo.js';
 import { loadSetup, saveSetup, loadStats, recordGame, resetStats, viewStats, VARIANTS, LEVEL_ORDER } from './stats.js';
+import { onlineUnlocked, newRoomCode, cleanCode, HostRoom, GuestRoom, linkName } from './online.js';
 
 const $ = (id) => document.getElementById(id);
 let display = loadDisplay();
@@ -49,6 +50,7 @@ let tracker = null;        // achievements tracker for the current game
 let newMedals = [];        // medals earned by the game that just finished
 let gloatShown = false;
 let turnDraws = {};        // tiles drawn this turn, per player (for dialogue)
+let online = null;         // online game: { role: 'host' | 'guest', code, room, outbox, photos, pending, turnKey }
 
 // =====================================================================
 // Setup screen
@@ -171,6 +173,12 @@ function renderCpuRows() {
 }
 
 $('btnStart').onclick = () => { saveSetup(setup); startGame(); };
+if (onlineUnlocked()) {
+  $('btnOnline').onclick = () => showOnline();
+} else {
+  $('btnOnline').disabled = true;
+  $('btnOnline').innerHTML = 'Play Online <small>coming soon</small>';
+}
 $('btnStats').onclick = () => showStats();
 $('btnAbout').onclick = () => showAbout();
 $('btnSettings').onclick = () => showSettings();
@@ -240,14 +248,16 @@ const isRemote = (p) => !!p && !!p.remote;
 function startGame() {
   const players = [{ name: setup.name || 'You', human: true, portrait: loadMe().photo || null }];
   for (let i = 0; i < setup.players - 1; i++) {
-    const who = byId(setup.cpus[i].id) || BUILT_IN[i];
-    players.push({ name: who.name, level: who.onlyLevel || setup.cpus[i].level, portrait: who.face, image: who.img, rosterId: who.id, loseImage: who.loseImage || null });
+    const seat = online && online.role === 'host' ? online.room.seats[i + 1] : null;
+    if (seat && seat.kind === 'guest') { players.push({ name: seat.name, remote: true, portrait: seat.photo || null }); continue; }
+    players.push(cpuPlayer(i));
   }
   // Two independent, unpredictable seeds: one for shuffling, one for the computer players' thinking.
   const seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
   game = new Game({ mode: setup.mode, spinnerRule: setup.spinnerRule, players, target: setup.target }, makeRng(seed()), makeRng(seed()));
-  game.onEvent = onEvent;
+  game.onEvent = online ? (ev, g) => { online.outbox.push(ev); onEvent(ev, g); } : onEvent;
   mySeat = 0;
+  if (online) online.room.start();
   tracker = new GameTracker(game, mySeat);
   resetRolls();
   recorded = false; newMedals = []; gloatShown = false; turnDraws = {};
@@ -258,9 +268,16 @@ function startGame() {
   newHand();
 }
 
+/** The computer player picked for setup row i (seat i + 1). */
+function cpuPlayer(i) {
+  const who = byId(setup.cpus[i].id) || BUILT_IN[i];
+  return { name: who.name, level: who.onlyLevel || setup.cpus[i].level, portrait: who.face, image: who.img, rosterId: who.id, loseImage: who.loseImage || null };
+}
+
 function newHand() {
   selected = null; lastNodeCount = 0; passed.clear();
   game.startHand();
+  publish();
   render();
   const s = game.s;
   if (s.mustLead) {
@@ -278,6 +295,7 @@ function newHand() {
 let turnTimer = null;
 function nextTurn(fn, ms) {
   clearTimeout(turnTimer);
+  if (isGuest()) return; // a guest's game moves only when the host's next view arrives
   turnTimer = setTimeout(() => { turnTimer = null; if (game) fn(); }, ms);
 }
 
@@ -288,9 +306,10 @@ function step() {
   const p = game.current;
   busy = !isMe(p);
   render();
-  if (isRemote(p)) {
-    // Another device's turn: nothing to do until their move arrives.
-    status(`Waiting for ${p.name}…`);
+  if (!isMe(p) && (isRemote(p) || isGuest())) {
+    // Played on another device (on a guest's device, that's every seat but your
+    // own, computers included): nothing to do until the move arrives.
+    if (p.human) status(`Waiting for ${p.name}…`);
     return;
   }
   if (isMe(p)) {
@@ -310,7 +329,10 @@ function step() {
 // Today it's applied straight to the game on this device. For online play, this is
 // the one place that will also send the move to (or take it from) the other device.
 function act(action) {
-  return game.apply(action);
+  if (isGuest()) return guestAct(action);
+  const result = game.apply(action);
+  publish();
+  return result;
 }
 
 let drawingIdx = null;      // computer player currently pulling tiles from the boneyard
@@ -780,11 +802,13 @@ function showBoneyard() {
       if (!taken.has(k)) el.onclick = () => pick(k);
     }
   };
-  const pick = (k) => {
+  const pick = async (k) => {
     if (closing || taken.has(k) || !myTurnNow() || !game.canDraw()) return;
-    const idx = s.boneyard.indexOf(slots[k]);
-    if (idx < 0) return;
-    const t = act({ type: 'draw', index: idx });
+    // Each tile drawn so far closed up the row, so count the empty spots before this one
+    const idx = k - [...taken.keys()].filter((j) => j < k).length;
+    if (idx < 0 || idx >= game.s.boneyard.length) return;
+    const t = await act({ type: 'draw', index: idx }); // online guests wait for the host's answer
+    if (!t) return draw();
     taken.set(k, t);
     draw();
     const slotEl = $('panel').querySelector(`.by-slot[data-k="${k}"]`);
@@ -876,10 +900,12 @@ function handHeadline(r) {
 function showHandOver() {
   const r = game.s.handResult;
   render();
-  showOverlay(`<h2>Hand ${r.handNo}</h2><p>${handHeadline(r)}</p>${resultTable(r)}
-    <div class="buttons"><button class="btn primary" id="btnNext">Next hand</button></div>`, 'summary');
+  const next = isGuest()
+    ? `<p class="st-note wait-host">Waiting for ${esc(game.s.players[0].name)} to deal the next hand…</p>`
+    : '<div class="buttons"><button class="btn primary" id="btnNext">Next hand</button></div>';
+  showOverlay(`<h2>Hand ${r.handNo}</h2><p>${handHeadline(r)}</p>${resultTable(r)}${next}`, 'summary');
   fillMiniHands(r);
-  $('btnNext').onclick = () => { hideOverlay(); newHand(); };
+  if ($('btnNext')) $('btnNext').onclick = () => { hideOverlay(); newHand(); };
 }
 
 function showGameOver() {
@@ -1012,6 +1038,7 @@ function showGloat(p) {
 function toSetup() {
   hideOverlay();
   clearTimeout(turnTimer);
+  leaveOnline();
   game = null; allPlays = [];
   $('game').classList.add('hidden');
   $('setup').classList.remove('hidden');
@@ -1035,7 +1062,10 @@ function showMenu() {
   $('mAch').onclick = () => showAchievements(showMenu);
   $('mAbout').onclick = showAbout;
   $('mSettings').onclick = showSettings;
-  $('mQuit').onclick = () => { if (confirm('Quit this game? It won’t count in your stats.')) toSetup(); };
+  const quitMsg = !online ? 'Quit this game? It won’t count in your stats.'
+    : online.role === 'host' ? 'Quit this game? It ends the game for everyone.'
+    : 'Leave this game? A computer player will take your seat.';
+  $('mQuit').onclick = () => { if (confirm(quitMsg)) toSetup(); };
 }
 $('btnMenu').onclick = showMenu;
 
@@ -1178,3 +1208,223 @@ let rz = null;
 new ResizeObserver(() => { clearTimeout(rz); rz = setTimeout(() => game && renderBoard(), 60); }).observe($('table'));
 
 renderSetup();
+
+// =====================================================================
+// Online play
+// =====================================================================
+// The host's device runs the game; guests see views and send moves (see online.js).
+// online: see the state near the top of this file
+const isGuest = () => !!online && online.role === 'guest';
+
+/** Host: send each guest what their seat may see, with everything that happened since. */
+function publish(onlySeat = null) {
+  if (!online || online.role !== 'host' || !game) return;
+  const evs = onlySeat == null ? online.outbox.splice(0) : [];
+  for (const seat of online.room.guestSeats()) {
+    if (onlySeat != null && seat !== onlySeat) continue;
+    online.room.sendView(seat, wireView(seat), evs);
+  }
+}
+
+/** A view without big pictures (photos go once, in the lobby). */
+function wireView(seat) {
+  const v = game.viewFor(seat);
+  for (const p of v.players) {
+    if (p.portrait && p.portrait.startsWith('data:')) p.portrait = null;
+    if (p.image && p.image.startsWith('data:')) p.image = null;
+  }
+  return v;
+}
+
+// ---------- Host side ----------
+function hostOnline() {
+  saveSetup(setup);
+  const code = newRoomCode();
+  const seats = [{ kind: 'me', name: setup.name || 'You', photo: loadMe().photo || null }];
+  for (let i = 0; i < setup.players - 1; i++) {
+    const c = cpuPlayer(i);
+    seats.push({ kind: 'open', name: c.name, level: c.level, photo: c.portrait });
+  }
+  const settings = { mode: setup.mode, spinnerRule: setup.spinnerRule, target: setup.target, players: setup.players };
+  online = { role: 'host', code, outbox: [] };
+  online.room = new HostRoom(code, seats, settings, {
+    onReady: () => { online.room.ready = true; if (!game && $('olHostMsg')) $('olHostMsg').textContent = ''; },
+    onError: (e) => {
+      if (game) return toast('Connection problem — moves may not reach the other players');
+      leaveOnline();
+      showOverlay(`<h2>Play Online</h2><p>${esc(e.message)}</p><p class="st-note">Check your internet connection and try again.</p>
+        <div class="buttons"><button class="btn primary" id="olRetry">Try again</button><button class="btn" id="olBack">Back</button></div>`);
+      $('olRetry').onclick = hostOnline; $('olBack').onclick = showOnline;
+    },
+    onLobby: () => { if (!game) showHostLobby(); },
+    onMove: (seat, action) => { if (!receiveMove(seat, action)) publish(seat); }, // refused: resend so they can try again
+    onRejoin: (seat) => { if (game) publish(seat); },
+    onLeave: (seat) => {
+      if (!game) return;
+      const p = game.s.players[seat];
+      p.remote = false; p.human = false; p.level = 'medium';
+      toast(`${p.name} left — a computer player takes over`, seat);
+      publish();
+      if (!game.s.handOver && game.s.turn === seat) nextTurn(step, 600);
+      render();
+    },
+  });
+  showHostLobby();
+}
+
+function seatRows(seats, meIdx) {
+  return seats.map((st, i) => {
+    const tag = i === meIdx ? 'You'
+      : st.kind === 'me' ? 'Host'
+      : st.kind === 'guest' ? 'Joined'
+      : `Computer (${LEVEL_NAMES[st.level] || 'Medium'}) unless someone joins`;
+    return `<div class="seat-row ${st.kind}">${avatarHtml({ name: st.name || '?', portrait: st.photo, idx: i })}
+      <b>${esc(st.name || 'Open seat')}</b><span>${esc(tag)}</span></div>`;
+  }).join('');
+}
+
+function settingsLine(st) {
+  return `${MODES[st.mode].name}${st.mode === 'fives' && st.spinnerRule === 'all' ? ' (every double spins)' : ''} to ${st.target} · ${st.players} players`;
+}
+
+function showHostLobby() {
+  const room = online.room;
+  const joined = room.seats.filter((s) => s.kind === 'guest').length;
+  showOverlay(`<h2>Play Online</h2>
+    <p class="room-code-label">Room code</p><div class="room-code">${online.code}</div>
+    <p class="st-note">Tell the other players this code. They tap <b>Play Online</b>, then <b>Join a game</b>.</p>
+    <p class="online-settings">${settingsLine(room.settings)}</p>
+    <div class="seat-list">${seatRows(room.seats, 0)}</div>
+    <p class="st-note">${joined ? `${joined} joined.` : 'Waiting for players to join…'} Empty seats are played by the computer players you picked.</p>
+    ${linkName() ? `<p class="st-note link-name">${linkName()}</p>` : ''}
+    <p class="join-msg" id="olHostMsg">${online.room.ready ? '' : 'Opening the room…'}</p>
+    <div class="buttons"><button class="btn primary" id="olStart" ${joined ? '' : 'disabled'}>Start game</button><button class="btn" id="olCancel">Cancel</button></div>`);
+  $('olStart').onclick = () => { if (online && online.room.seats.some((s) => s.kind === 'guest')) startGame(); };
+  $('olCancel').onclick = () => { leaveOnline(); hideOverlay(); };
+}
+
+// ---------- Guest side ----------
+function showOnline() {
+  showOverlay(`<h2>Play Online</h2>
+    <p>Play with family on other phones or computers.</p>
+    <p class="st-note">Hosting uses the game, players and target from this screen, and your name and photo.</p>
+    <div class="buttons"><button class="btn primary" id="olHost">Host a game</button></div>
+    <div class="buttons"><button class="btn" id="olJoin">Join a game</button><button class="btn" id="olBack">Back</button></div>`);
+  $('olHost').onclick = hostOnline;
+  $('olJoin').onclick = () => showJoin();
+  $('olBack').onclick = hideOverlay;
+}
+
+function showJoin(msg = '', code = '') {
+  showOverlay(`<h2>Join a game</h2>
+    <div class="field"><label for="olCode">Room code</label>
+      <input id="olCode" class="code-input" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(code)}" placeholder="ABCD"></div>
+    <p class="st-note">You'll play as <b>${esc(setup.name || 'You')}</b> (change your name on the main screen).</p>
+    <p class="join-msg" id="olMsg">${msg}</p>
+    <div class="buttons"><button class="btn primary" id="olGo">Join</button><button class="btn" id="olBack">Back</button></div>`);
+  const inp = $('olCode');
+  inp.oninput = () => { inp.value = cleanCode(inp.value); };
+  inp.onkeydown = (e) => { if (e.key === 'Enter') $('olGo').click(); };
+  setTimeout(() => inp.focus(), 50);
+  $('olBack').onclick = () => { leaveOnline(); showOnline(); };
+  $('olGo').onclick = () => {
+    const c = cleanCode(inp.value);
+    if (c.length !== 4) { $('olMsg').textContent = 'Room codes are 4 letters.'; return inp.focus(); }
+    joinOnline(c);
+  };
+}
+
+function joinOnline(code) {
+  leaveOnline();
+  saveSetup(setup);
+  $('olMsg').textContent = `Looking for room ${code}…`;
+  $('olGo').disabled = true;
+  online = { role: 'guest', code, photos: [], pending: null, turnKey: null };
+  online.room = new GuestRoom(code, setup.name || 'Guest', loadMe().photo || null, {
+    onLobby: (info) => {
+      online.photos = info.seats.map((s) => s.photo || null);
+      online.hostName = info.seats[0].name;
+      if (!game) showGuestLobby(info);
+    },
+    onView: guestView,
+    onFull: () => { leaveOnline(); showJoin('That game is full or has already started.', code); },
+    onError: (e) => { leaveOnline(); showJoin(`${esc(e.message)} Check your internet connection and try again.`, code); },
+    onNoHost: () => { leaveOnline(); showJoin(`No game found with code <b>${code}</b>. Check the code, and that the host still has the room open.`, code); },
+    onEnd: () => {
+      const over = game && game.s.gameOver;
+      const host = online && online.hostName;
+      leaveOnline();
+      if (over) return; // the result stays on screen
+      if (game) { game = null; $('game').classList.add('hidden'); $('setup').classList.remove('hidden'); renderSetup(); }
+      showOverlay(`<h2>Game ended</h2><p>${esc(host || 'The host')} closed the game.</p>
+        <div class="buttons"><button class="btn primary" id="olOk">OK</button></div>`);
+      $('olOk').onclick = hideOverlay;
+    },
+  });
+}
+
+function showGuestLobby(info) {
+  const meIdx = info.seats.findIndex((s) => s.id === online.room.me);
+  showOverlay(`<h2>Room ${online.code}</h2>
+    <p class="online-settings">${settingsLine(info.settings)}</p>
+    <div class="seat-list">${seatRows(info.seats, meIdx)}</div>
+    <p class="st-note wait-host">Waiting for ${esc(info.seats[0].name)} to start the game…</p>
+    <div class="buttons"><button class="btn" id="olLeave">Leave</button></div>`);
+  $('olLeave').onclick = () => { leaveOnline(); hideOverlay(); };
+}
+
+/** Guest: a move made here goes to the host. Resolves once the host's next view arrives
+ *  (with the tile drawn, for a draw; null if the host refused the move). */
+function guestAct(action) {
+  busy = true;
+  render();
+  const before = new Set(game.s.players[mySeat].hand.map(tileId));
+  online.room.sendMove(action);
+  return new Promise((resolve) => { online.pending = { action, before, resolve }; });
+}
+
+/** Guest: the host sent what this seat can now see. */
+function guestView(seat, view, evs) {
+  if (!online) return;
+  view.players.forEach((p, i) => { if (!p.portrait && online.photos[i]) p.portrait = online.photos[i]; });
+  if (!game) {
+    // The game has started (or we're rejoining it)
+    mySeat = seat;
+    game = Game.fromView(view);
+    tracker = new GameTracker(game, mySeat);
+    resetRolls();
+    recorded = false; newMedals = []; gloatShown = false; turnDraws = {}; allPlays = [];
+    selected = null; lastNodeCount = 0; passed.clear();
+    $('setup').classList.add('hidden');
+    $('game').classList.remove('hidden');
+    hideOverlay();
+  } else {
+    if (view.handNo !== game.s.handNo) { selected = null; lastNodeCount = 0; passed.clear(); hideOverlay(); }
+    game.s = view;
+  }
+  for (const ev of evs) onEvent(ev, game);
+  const last = evs[evs.length - 1];
+  drawingIdx = last && last.type === 'draw' && last.player !== mySeat ? last.player : null;
+
+  // Finish a move this device was waiting on
+  const pend = online.pending;
+  if (pend) {
+    online.pending = null;
+    const mine = game.s.players[mySeat].hand;
+    pend.resolve(pend.action.type === 'draw' ? (mine.find((t) => !pend.before.has(tileId(t))) || null) : true);
+  }
+
+  // Move the game along only when the turn or hand actually changed
+  const key = `${view.handNo}:${view.turn}:${view.handOver}:${view.gameOver}`;
+  if (key !== online.turnKey) { online.turnKey = key; step(); }
+  else { if (isMe(game.current) && !view.handOver) busy = false; render(); }
+}
+
+function leaveOnline() {
+  if (!online) return;
+  const o = online;
+  online = null;
+  try { o.room.close(); } catch { /* already closed */ }
+  if (o.pending) o.pending.resolve(null);
+  mySeat = 0;
+}

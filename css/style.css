@@ -598,3 +598,20 @@ button.by-slot:hover { transform: translateY(-5px); filter: drop-shadow(0 0 8px 
   .st-h { font-size: 15px; } .streaks { font-size: 16px; }
   .who-cell .av { width: 34px; height: 34px; }
 }
+
+/* ---------- Online play ---------- */
+.setup-card .buttons .btn.online-btn { flex-basis: 100%; font-weight: 600; }
+.btn.online-btn small { font-size: 12px; font-weight: 400; opacity: .8; margin-left: 6px; }
+.room-code-label { text-align: center; margin: 6px 0 0; font-size: 13px; opacity: .75; }
+.room-code { text-align: center; font-size: 44px; font-weight: 800; letter-spacing: .25em; color: var(--gold); margin: 0 0 6px; padding-left: .25em; }
+.online-settings { text-align: center; font-weight: 600; margin: 8px 0; }
+.seat-list { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.seat-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 10px; background: rgba(255,255,255,.06); }
+.seat-row .av { width: 36px; height: 36px; flex: none; }
+.seat-row b { flex: 1; }
+.seat-row span { font-size: 13px; opacity: .75; text-align: right; }
+.seat-row.guest span, .seat-row.me span { color: var(--gold); opacity: 1; }
+.code-input { font-size: 30px; letter-spacing: .3em; text-align: center; text-transform: uppercase; width: 100%; }
+.join-msg { min-height: 1.3em; font-size: 14px; }
+.wait-host { text-align: center; font-size: 14px; opacity: .85; margin-top: 12px; }
+.link-name { text-align: center; font-style: italic; }

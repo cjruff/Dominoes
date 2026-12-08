@@ -287,6 +287,30 @@ export class Game {
 
   // ---------- information a player is allowed to see ----------
 
+  /**
+   * What one seat is allowed to see, for sending to that player's device: the
+   * table, scores, their own hand, and only the SIZE of everyone else's hand and
+   * the boneyard (face-down tiles show as [-1, -1]). Hands revealed at the end of
+   * a hand (handResult, history) are public by then.
+   */
+  viewFor(seat) {
+    const v = JSON.parse(JSON.stringify(this.s));
+    const hidden = () => [-1, -1];
+    for (const p of v.players) if (p.idx !== seat) p.hand = p.hand.map(hidden);
+    v.boneyard = v.boneyard.map(hidden);
+    return v;
+  }
+
+  /** A game rebuilt from viewFor() on another device. It can show the table and
+   *  check that device's own moves, but it never deals or plays for anyone. */
+  static fromView(view) {
+    const g = new Game();
+    g.s = view;
+    g.rng = makeRng(1);
+    g.dealRng = null;
+    return g;
+  }
+
   /** Tiles a given player cannot see (other hands + boneyard). */
   unseenBy(pIdx) {
     const s = this.s;

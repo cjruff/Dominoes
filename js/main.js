@@ -14,7 +14,7 @@ import { lineFor } from './personalities.js';
 import { BUILT_IN, allPlayers, byId, createPlayer, updatePlayer, deletePlayer, loadMe, saveMe } from './roster.js';
 import { pickPhoto } from './photo.js';
 import { loadSetup, saveSetup, loadStats, recordGame, resetStats, viewStats, VARIANTS, LEVEL_ORDER } from './stats.js';
-import { onlineUnlocked, newRoomCode, cleanCode, HostRoom, GuestRoom, linkName } from './online.js';
+import { onlineUnlocked, toggleOnlineUnlock, ONLINE_ENABLED, newRoomCode, cleanCode, HostRoom, GuestRoom, linkName } from './online.js';
 
 const $ = (id) => document.getElementById(id);
 let display = loadDisplay();
@@ -173,11 +173,30 @@ function renderCpuRows() {
 }
 
 $('btnStart').onclick = () => { saveSetup(setup); startGame(); };
-if (onlineUnlocked()) {
-  $('btnOnline').onclick = () => showOnline();
-} else {
-  $('btnOnline').disabled = true;
-  $('btnOnline').innerHTML = 'Play Online <small>coming soon</small>';
+function setOnlineButton() {
+  const on = onlineUnlocked();
+  $('btnOnline').disabled = !on;
+  $('btnOnline').innerHTML = on ? 'Play Online' : 'Play Online <small>coming soon</small>';
+  $('btnOnline').onclick = on ? () => showOnline() : null;
+}
+setOnlineButton();
+
+// Testers: tap the credit line 5 times to turn Play Online on or off on this device
+// (home-screen apps can't be opened with ?online=1).
+{
+  let taps = 0, timer = null;
+  document.querySelector('#setup .credit').addEventListener('click', () => {
+    if (ONLINE_ENABLED) return;
+    taps++;
+    clearTimeout(timer); timer = setTimeout(() => { taps = 0; }, 2000);
+    if (taps < 5) return;
+    taps = 0;
+    const on = toggleOnlineUnlock();
+    setOnlineButton();
+    showOverlay(`<h2>Play Online</h2><p>Play Online is now <b>${on ? 'on' : 'off'}</b> on this device.</p>
+      <div class="buttons"><button class="btn primary" id="olOk">OK</button></div>`);
+    $('olOk').onclick = hideOverlay;
+  });
 }
 $('btnStats').onclick = () => showStats();
 $('btnAbout').onclick = () => showAbout();

@@ -16,9 +16,26 @@
 // true : Play Online is open to everyone.
 export const ONLINE_ENABLED = false;
 
+// Testers unlock it on a device by opening the page once with ?online=1, or by tapping
+// the credit line on the main screen 5 times (needed for home-screen apps, which
+// always open the plain address and keep their own storage).
+const UNLOCK_KEY = 'moesDominoes.onlineUnlocked';
+
 export function onlineUnlocked() {
   if (ONLINE_ENABLED) return true;
-  try { return new URLSearchParams(location.search).has('online'); } catch { return false; }
+  try {
+    if (new URLSearchParams(location.search).has('online')) { localStorage.setItem(UNLOCK_KEY, '1'); return true; }
+    return localStorage.getItem(UNLOCK_KEY) === '1';
+  } catch { return false; }
+}
+
+/** Turn the tester unlock on or off for this device. Returns the new state. */
+export function toggleOnlineUnlock() {
+  try {
+    const on = localStorage.getItem(UNLOCK_KEY) !== '1';
+    if (on) localStorage.setItem(UNLOCK_KEY, '1'); else localStorage.removeItem(UNLOCK_KEY);
+    return on;
+  } catch { return false; }
 }
 
 // ---------- Room codes and device ids ----------

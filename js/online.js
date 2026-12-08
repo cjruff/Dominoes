@@ -14,7 +14,7 @@
 // ---------- The switch ----------
 // false: the Play Online button shows "Coming soon" and only works with ?online=1 in the address.
 // true : Play Online is open to everyone.
-export const ONLINE_ENABLED = false;
+export const ONLINE_ENABLED = true;
 
 // Testers unlock it on a device by opening the page once with ?online=1, or by tapping
 // the credit line on the main screen 5 times (needed for home-screen apps, which

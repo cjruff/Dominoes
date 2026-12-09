@@ -88,7 +88,7 @@ select option { color: #000; }
   background: radial-gradient(ellipse at 50% 45%, var(--felt-light, #1f6b49) 0%, var(--felt) 55%, var(--felt-dark) 100%);
   box-shadow: inset 0 0 60px rgba(0,0,0,.45);
 }
-#board { width: 100%; height: 100%; display: block; }
+#board { width: 100%; height: 100%; display: block; touch-action: none; }  /* pinch/pan handled in main.js */
 #board .tile.fresh { animation: drop .35s ease-out; transform-box: fill-box; transform-origin: center; }
 @keyframes drop { from { opacity: 0; transform: scale(1.25); } to { opacity: 1; transform: scale(1); } }
 .ghost-rect { fill: rgba(255, 226, 122, .18); stroke: var(--glow); stroke-width: .06; stroke-dasharray: .18 .12; }
@@ -618,3 +618,11 @@ button.by-slot:hover { transform: translateY(-5px); filter: drop-shadow(0 0 8px 
 #hostLost { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; padding: 12px; z-index: 40; }
 #hostLost .panel { width: min(460px, 100%); text-align: center; }
 .lost-count { font-size: 15px; opacity: .85; }
+
+/* ---------- Table zoom ---------- */
+.zoom-fit {
+  position: absolute; right: calc(var(--in-r, 6px) + 6px); bottom: calc(var(--in-b, 30px) + 6px); z-index: 5;
+  padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.35);
+  background: rgba(0,0,0,.55); color: #fff; font: 600 14px/1 system-ui, sans-serif;
+  cursor: pointer; touch-action: manipulation;
+}

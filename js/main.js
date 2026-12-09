@@ -294,7 +294,7 @@ function cpuPlayer(i) {
 }
 
 function newHand() {
-  selected = null; lastNodeCount = 0; passed.clear();
+  selected = null; lastNodeCount = 0; passed.clear(); resetZoom();
   game.startHand();
   publish();
   render();
@@ -597,7 +597,8 @@ function renderBoard() {
   w = Math.max(w, minW); h = Math.max(h, minH);
   if (w / h > aspect) h = w / aspect; else w = h * aspect;
   const cx = (bb.x0 + bb.x1) / 2, cy = (bb.y0 + bb.y1) / 2;
-  svg.setAttribute('viewBox', `${cx - w / 2} ${cy - h / 2} ${w} ${h}`);
+  boardBase = { cx, cy, w, h };
+  applyBoardView();
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
   placeSideDocks(bb, cx - w / 2, cy - h / 2, w);
 
@@ -621,6 +622,127 @@ function renderBoard() {
     grp.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') humanPlay(g.m); });
   });
 }
+
+// ---------- Zooming the table (pinch on phones; Ctrl+wheel / trackpad pinch on desktop) ----------
+// Only the tiles on the table zoom — the hand, docks and buttons stay put. The zoom
+// survives plays during a hand; it resets on a new hand, with "Fit", or a double-tap.
+let boardBase = null;                 // the auto-fit view renderBoard works out
+const zoom = { k: 1, px: 0, py: 0 };  // scale and pan (board units) on top of it
+const ZOOM_MAX = 4;
+
+function applyBoardView() {
+  if (!boardBase) return;
+  const b = boardBase;
+  zoom.k = Math.min(ZOOM_MAX, Math.max(1, zoom.k));
+  const w = b.w / zoom.k, h = b.h / zoom.k;
+  // Keep the view inside the fitted area so you can't lose the tiles off-screen.
+  const mx = (b.w - w) / 2, my = (b.h - h) / 2;
+  zoom.px = Math.min(mx, Math.max(-mx, zoom.px));
+  zoom.py = Math.min(my, Math.max(-my, zoom.py));
+  const x = b.cx + zoom.px - w / 2, y = b.cy + zoom.py - h / 2;
+  $('board').setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+  $('btnZoomFit').classList.toggle('hidden', zoom.k <= 1.01);
+}
+
+function resetZoom() {
+  zoom.k = 1; zoom.px = 0; zoom.py = 0;
+  $('btnZoomFit').classList.add('hidden');
+  applyBoardView();
+}
+
+// Screen point → board units, using the view as it is right now.
+function boardPoint(clientX, clientY) {
+  const svg = $('board'), r = svg.getBoundingClientRect();
+  const b = boardBase, w = b.w / zoom.k, h = b.h / zoom.k;
+  const s = Math.min(r.width / w, r.height / h);           // 'meet' scale
+  const ox = r.left + (r.width - w * s) / 2, oy = r.top + (r.height - h * s) / 2;
+  const x0 = b.cx + zoom.px - w / 2, y0 = b.cy + zoom.py - h / 2;
+  return { x: x0 + (clientX - ox) / s, y: y0 + (clientY - oy) / s, s };
+}
+
+// Zoom to scale k while keeping board point P under screen point (clientX, clientY).
+function zoomAround(k, P, clientX, clientY) {
+  zoom.k = Math.min(ZOOM_MAX, Math.max(1, k));
+  zoom.px = 0; zoom.py = 0;
+  const now = boardPoint(clientX, clientY);                 // where P would land unpanned
+  zoom.px = P.x - now.x; zoom.py = P.y - now.y;
+  applyBoardView();
+}
+
+(function boardGestures() {
+  const svg = $('board');
+  const pts = new Map();          // pointerId → {x, y}
+  let pinch = null;               // { d0, k0, P }
+  let pan = null;                 // { x0, y0, px0, py0, moved }
+  let swallowClick = false;
+  let lastTapAt = 0;
+
+  const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  const mid = () => { const [a, b] = [...pts.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+
+  svg.addEventListener('pointerdown', (e) => {
+    if (!boardBase || drag) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) {
+      const m = mid();
+      pinch = { d0: Math.max(1, dist()), k0: zoom.k, P: boardPoint(m.x, m.y) };
+      pan = null;
+      swallowClick = true;   // two fingers down is never a tap on a spot
+    } else if (pts.size === 1) {
+      pan = { x0: e.clientX, y0: e.clientY, px0: zoom.px, py0: zoom.py, moved: false };
+      // Double-tap empty felt to fit everything again
+      const now = performance.now();
+      if (e.pointerType !== 'mouse' && now - lastTapAt < 320 && !e.target.closest('.ghost') && zoom.k > 1.01) {
+        resetZoom(); lastTapAt = 0;
+      } else lastTapAt = now;
+    }
+  });
+
+  // Listen on the window so a finger (or mouse) that slides off the table still counts.
+  window.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pts.size >= 2) {
+      const m = mid();
+      zoomAround(pinch.k0 * dist() / pinch.d0, pinch.P, m.x, m.y);
+    } else if (pan && zoom.k > 1.01) {
+      const dx = e.clientX - pan.x0, dy = e.clientY - pan.y0;
+      if (!pan.moved && Math.hypot(dx, dy) < 8) return;   // still a tap
+      if (!pan.moved) { pan.moved = true; swallowClick = true; }
+      const sc = boardPoint(0, 0).s;
+      zoom.px = pan.px0 - dx / sc; zoom.py = pan.py0 - dy / sc;
+      applyBoardView();
+    }
+  });
+
+  const up = (e) => {
+    pts.delete(e.pointerId);
+    if (pts.size < 2) pinch = null;
+    if (pts.size === 1) {          // one finger left after a pinch: carry on as a pan
+      const [p] = pts.values();
+      pan = { x0: p.x, y0: p.y, px0: zoom.px, py0: zoom.py, moved: true };
+    }
+    if (!pts.size) { pan = null; setTimeout(() => { swallowClick = false; }, 0); }
+  };
+  window.addEventListener('pointerup', (e) => { if (pts.has(e.pointerId)) up(e); });
+  window.addEventListener('pointercancel', (e) => { if (pts.has(e.pointerId)) up(e); });
+
+  // A pan or pinch shouldn't also play a tile on a highlighted spot.
+  svg.addEventListener('click', (e) => { if (swallowClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+
+  // Desktop: Ctrl+wheel (also how trackpad pinch arrives)
+  svg.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey || !boardBase) return;
+    e.preventDefault();
+    const P = boardPoint(e.clientX, e.clientY);
+    zoomAround(zoom.k * Math.exp(-e.deltaY * 0.01), P, e.clientX, e.clientY);
+  }, { passive: false });
+
+  // iOS Safari still pinch-zooms the whole page unless its gesture events are stopped here.
+  for (const t of ['gesturestart', 'gesturechange', 'gestureend']) svg.addEventListener(t, (e) => e.preventDefault());
+
+  $('btnZoomFit').addEventListener('click', resetZoom);
+})();
 
 // Phones/tablets: slide the left and right players in next to the tiles (away from
 // the camera notch when held sideways). As the line grows they move back out, but
@@ -651,6 +773,10 @@ function pointsIf(m) {
   return pts;
 }
 
+const hiPip = (t) => Math.max(t[0], t[1]);
+const loPip = (t) => Math.min(t[0], t[1]);
+const highFirst = (t) => [hiPip(t), loPip(t)];
+
 function renderHand() {
   const s = game.s;
   const me = s.players[mySeat];
@@ -659,10 +785,13 @@ function renderHand() {
   const myTurn = s.turn === me.idx && !s.handOver && !busy;
   const moves = myTurn ? game.legalMovesFor() : [];
   const playable = new Set(moves.map((m) => tileId(m.tile)));
-  const sorted = [...me.hand].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  // Sorted for your eyes only (it never leaves this device): 6-6 on the left, then
+  // 6-5 … 6-0, 5-5 … 5-0, and so on down to 0-0 on the right. Each tile shows its
+  // bigger number on top so like numbers line up.
+  const sorted = [...me.hand].sort((a, b) => hiPip(b) - hiPip(a) || loPip(b) - loPip(a));
   for (const t of sorted) {
     const id = tileId(t);
-    const svg = tileSvg(t, { theme });
+    const svg = tileSvg(highFirst(t), { theme });
     svg.classList.add(playable.has(id) ? 'playable' : myTurn ? 'dim' : 'idle');
     if (selected === id) svg.classList.add('selected');
     svg.dataset.id = id;
@@ -715,7 +844,7 @@ function onDragMove(e) {
     drag.active = true;
     const r = drag.node.getBoundingClientRect();
     drag.w = r.width; drag.h = r.height;
-    drag.float = tileSvg(drag.t, { theme, className: 'drag-float' });
+    drag.float = tileSvg(highFirst(drag.t), { theme, className: 'drag-float' });
     drag.float.style.width = `${r.width}px`; drag.float.style.height = `${r.height}px`;
     document.body.appendChild(drag.float);
     selected = id;
@@ -1514,12 +1643,12 @@ function guestView(seat, view, evs) {
     tracker = new GameTracker(game, mySeat);
     resetRolls();
     recorded = false; newMedals = []; gloatShown = false; turnDraws = {}; allPlays = [];
-    selected = null; lastNodeCount = 0; passed.clear();
+    selected = null; lastNodeCount = 0; passed.clear(); resetZoom();
     $('setup').classList.add('hidden');
     $('game').classList.remove('hidden');
     hideOverlay();
   } else {
-    if (view.handNo !== game.s.handNo) { selected = null; lastNodeCount = 0; passed.clear(); hideOverlay(); }
+    if (view.handNo !== game.s.handNo) { selected = null; lastNodeCount = 0; passed.clear(); hideOverlay(); resetZoom(); }
     game.s = view;
   }
   for (const ev of evs) onEvent(ev, game);

@@ -43,6 +43,7 @@ export const ACHIEVEMENTS = [
   { id: 'davidGoliath', cat: 0, name: 'David vs. Goliath', desc: 'Beat an Expert opponent', tiers: T100 },
   { id: 'humiliation', cat: 0, name: 'Humiliation', desc: 'Lose a game by 100+ points', tiers: T250 },
   { id: 'domination', cat: 0, name: 'Domination', desc: 'Win a game by 100+ points', tiers: T250 },
+  { id: 'beatenByGoat', cat: 0, name: 'Beaten by the G.O.A.T.', desc: 'Lose a game to Corey', tiers: T250 },
   { id: 'perfectRecord', cat: 0, name: 'Perfect Record', desc: 'Win a game without losing a single hand', tiers: T100 },
 
   // ---- Domino Mastery ----
@@ -59,18 +60,21 @@ export const ACHIEVEMENTS = [
   { id: 'pointCollector', cat: 2, name: 'Point Collector', desc: 'Score 1,000 points (all games)', tiers: [1000], medal: 'bronze', life: 'points' },
   { id: 'highRoller', cat: 2, name: 'High Roller', desc: 'Score 10,000 points (all games)', tiers: [10000], medal: 'silver', life: 'points' },
   { id: 'bigWinner', cat: 2, name: 'Big Winner', desc: 'Score 50,000 points (all games)', tiers: [50000], medal: 'gold', life: 'points' },
+  { id: 'chickenDinner', cat: 2, name: 'Winner, Winner Chicken Dinner', desc: 'Score 100,000 points (all games)', tiers: [100000], medal: 'platinum', life: 'points' },
+  { id: 'mayorOfVegas', cat: 2, name: 'Mayor of Vegas', desc: 'Score 250,000 points (all games)', tiers: [250000], medal: 'diamond', life: 'points' },
   { id: 'jackpot', cat: 2, name: 'Jackpot', desc: 'Score 25+ points in a single play', tiers: TFAST, fives: true },
   { id: 'doubleJackpot', cat: 2, name: 'Double Jackpot', desc: 'Make two 25+ point plays in one hand', tiers: T50, fives: true },
   { id: 'precision', cat: 2, name: 'Precision Landing', desc: 'Win by landing exactly on the target score', tiers: TFAST },
   { id: 'scoreboardShock', cat: 2, name: 'Scoreboard Shock', desc: 'Score 50+ points in one hand', tiers: T500 },
-  { id: 'shutout', cat: 2, name: 'Shutout', desc: 'Win a game without an opponent scoring', tiers: T50 },
+  { id: 'shutout', cat: 2, name: 'Shutout', desc: 'Win a game with an opponent scoring zero points (a Perfect Game counts there instead)', tiers: T250 },
+  { id: 'perfectGame', cat: 2, name: 'Perfect Game', desc: 'Win a game with none of your opponents scoring any points', tiers: T100 },
   { id: 'chainReaction', cat: 2, name: 'Chain Reaction', desc: '5 scoring plays in a row, by you and your opponents', tiers: TFAST, fives: true },
   { id: 'bookends', cat: 2, name: 'Bookends', desc: 'Score 20 by playing the double-4 with the double-6 showing on an end (or the double-6 with the double-4 showing)', tiers: T250, fives: true },
   { id: 'toTheBank', cat: 2, name: 'Heading to the Bank', desc: 'Go out on a play that scores 20+ points', tiers: T250, fives: true },
   { id: 'triplePlay', cat: 2, name: 'The Trifecta', desc: 'Score with your last tile, collect the pips left in opponents’ hands, then score 5+ with the opening tile of the next hand', tiers: T250, fives: true },
   { id: 'simpleMath', cat: 2, name: 'Simple Math', desc: 'Score when every open end shows a 5 (4+ ends)', tiers: T250, fives: true },
   { id: 'fourFive', cat: 2, name: 'The 4-Five Points', desc: 'Score with a 5 showing on all four ends (a 5-5 spinner counts too)', tiers: T250, fives: true },
-  { id: 'cheapPoints', cat: 2, name: 'Cheap Points', desc: 'Right after someone else scores, score again by playing the spinner-0 or spinner-5 on the spinner', tiers: T250, fives: true },
+  { id: 'cheapPoints', cat: 2, name: 'Cheap Points', desc: 'Right after someone else scores, score again by playing the double-5 or the 0-5', tiers: T250, fives: true },
   { id: 'reallyCheap', cat: 2, name: 'Really Cheap Points', desc: 'Right after someone else scores, score again with the double-blank', tiers: T250, fives: true },
   { id: 'theNull', cat: 2, name: 'The Null', desc: 'Go out with a play that leaves the open ends adding up to zero', tiers: T250 },
   { id: 'doubledUpOn', cat: 2, name: 'Doubled Up On', desc: 'End a hand holding only doubles (3+)', tiers: T50 },
@@ -108,7 +112,12 @@ export const ACHIEVEMENTS = [
   { id: 'cheap', cat: 4, name: 'Cheap Bastard', desc: 'Lose a hand holding only the double-blank', tiers: TFAST },
   { id: 'howBoutNo', cat: 4, name: "How 'Bout No!", desc: 'Win a hand while an opponent holds only the double-blank', tiers: TFAST },
   { id: 'badPenny', cat: 4, name: 'A Bad Penny', desc: 'Get dealt the double-six right after being stuck with it at the end of the last hand', tiers: TFAST },
-  { id: 'devilsWork', cat: 4, name: "The Devil's Work", desc: 'End a hand holding just the 6-6 and 6-0', tiers: T50 },
+  { id: 'zilch', cat: 4, name: 'Zilch', desc: 'Score zero points in a game', tiers: T250 },
+  { id: 'badStart', cat: 4, name: 'Not Off To a Good Start', desc: 'Have to draw from the boneyard on your first play of a hand', tiers: T250, notBlock: true },
+  { id: 'repeatOffender', cat: 4, name: 'Repeat Offender', desc: 'Have to draw from the boneyard on 3+ turns in one hand', tiers: T250, notBlock: true },
+  { id: 'dejaVu', cat: 4, name: 'Deja-Vu', desc: 'Lead a new hand with the same tile you played to end the last hand', tiers: T250 },
+  { id: 'mentalist', cat: 4, name: 'The Mentalist', desc: 'Have to draw on 3 turns in a row, but only 1 tile each time', tiers: T100, notBlock: true },
+  { id: 'devilsWork', cat: 4, name: 'Mark of the Devil', desc: 'End a hand holding just the 6-6 and 6-0', tiers: T50 },
 
   // ---- Long-Term / Dedication ----
   { id: 'regular', cat: 5, name: 'Regular', desc: 'Play 25 games', tiers: [25], medal: 'bronze', life: 'games' },
@@ -117,6 +126,7 @@ export const ACHIEVEMENTS = [
   { id: 'addicted', cat: 5, name: 'Addicted', desc: 'Play 1,000 games', tiers: [1000], medal: 'platinum', life: 'games' },
   { id: 'getHelp', cat: 5, name: 'Get Help', desc: 'Play 5,000 games', tiers: [5000], medal: 'diamond', life: 'games' },
 ];
+const sameTile = (a, b) => Math.min(...a) === Math.min(...b) && Math.max(...a) === Math.max(...b);
 export const BY_ID = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a]));
 
 export const medalFor = (a, tierIdx) => (a.tiers.length === 1 ? a.medal : MEDALS[tierIdx]);
@@ -172,7 +182,8 @@ export class GameTracker {
   newHand(game) {
     this.lastPlay = null;
     this.h = { doubles: 0, draws: 0, jackpots: 0, myScoreStreak: 0, chain: [], denied: false,
-      anyDraw: false, boneStart: game && game.s ? game.s.boneyard.length : 0, ended: false };
+      anyDraw: false, boneStart: game && game.s ? game.s.boneyard.length : 0, ended: false,
+      myTurns: 0, drawTurns: 0, oneDrawStreak: 0 };
     this.turnDraws = Array(this.n).fill(0);
     this.turnStartSize = Array(this.n).fill(null);
   }
@@ -222,6 +233,11 @@ export class GameTracker {
         } else {
           if (startSize === 1 && d >= 3) this.bump('soClose');
           this.h.draws += d; this.g.draws += d;
+          if (this.h.myTurns === 0 && d > 0) this.bump('badStart');
+          this.h.myTurns++;
+          if (d > 0 && ++this.h.drawTurns === 3) this.bump('repeatOffender');
+          this.h.oneDrawStreak = d === 1 ? this.h.oneDrawStreak + 1 : 0;
+          if (this.h.oneDrawStreak === 3) this.bump('mentalist');
           if (d > 0 && s.boneyard.length === 0) {
             if (d >= 5) this.bump('graveRobber');
             if (d === this.h.boneStart) this.bump('greatGobbler');
@@ -229,7 +245,7 @@ export class GameTracker {
         }
         this.turnDraws[p] = 0; this.turnStartSize[p] = null;
         this.lastActor = p; this.lastWasPlay = ev.type === 'play';
-        if (ev.type === 'play') { this.onPlay(ev, game); this.lastPlay = { player: p, points: ev.points || 0 }; }
+        if (ev.type === 'play') { this.onPlay(ev, game); this.lastPlay = { player: p, points: ev.points || 0, tile: ev.tile }; }
         else this.h.chain = [];
         break;
       }
@@ -245,6 +261,9 @@ export class GameTracker {
       // Triple Play, part 3: score 5+ with the opening tile of the next hand
       if (this.triplePending && ev.player === me && ev.points >= 5) this.bump('triplePlay');
       this.triplePending = false;
+      // Deja-Vu: lead with the very tile you ended the last hand with
+      if (this.dejaTile && ev.player === me && sameTile(t, this.dejaTile)) this.bump('dejaVu');
+      this.dejaTile = null;
     }
     if (ev.player === me) {
       const handEmpty = game.s.players[me].hand.length === 0;
@@ -264,13 +283,9 @@ export class GameTracker {
         if (se.length === 4 && se.every((e) => e.value === 5)) this.bump('fourFive');
         const prev = this.lastPlay;
         const piggy = prev && prev.player !== me && prev.points > 0;
-        const node = board.nodes[ev.nodeId];
-        const parent = node && node.parent !== null ? board.nodes[node.parent] : null;
-        if (piggy && parent && parent.spinner) {
-          const sv = parent.tile[0];
-          const other = t[0] === sv ? t[1] : t[0];
-          if ((t[0] === sv || t[1] === sv) && (other === 0 || other === 5)) this.bump('cheapPoints');
-        }
+        // Cheap Points: piggyback on someone else's score with the double-5 or the 0-5
+        const is55or05 = Math.max(t[0], t[1]) === 5 && (t[0] === t[1] || Math.min(t[0], t[1]) === 0);
+        if (piggy && is55or05) this.bump('cheapPoints');
         if (piggy && t[0] === 0 && t[1] === 0) this.bump('reallyCheap');
       }
       if (handEmpty && endsTotal(board) === 0) this.bump('theNull');
@@ -306,6 +321,7 @@ export class GameTracker {
 
   onHandEnd(ev, game) {
     this.h.ended = true;
+    this.dejaTile = this.lastPlay && this.lastPlay.player === this.me ? this.lastPlay.tile : null;
     this.drawTier();
     if (!this.h.anyDraw && this.h.boneStart > 0) this.bump('easyStreet');
     const me = this.me;
@@ -381,7 +397,9 @@ export function commitGame(tracker, game, store = globalThis.localStorage) {
     if (opps.some((p) => myScore - p.score >= 100)) bump('domination');
     if (s.mode !== 'block' && tracker.g.draws === 0) bump('noDraw');
     if (myScore === s.target) bump('precision');
-    if (opps.every((p) => p.score === 0)) bump('shutout');
+    // Perfect Game (every opponent at zero) replaces Shutout (at least one at zero)
+    if (opps.every((p) => p.score === 0)) bump('perfectGame');
+    else if (opps.some((p) => p.score === 0)) bump('shutout');
     if (L.lastWinner && L.lastWinner !== 'you' && opps.some((p) => (p.rosterId || p.name) === L.lastWinner)) bump('revenge');
     for (const p of opps) {
       const k = p.rosterId || p.name;
@@ -395,7 +413,9 @@ export function commitGame(tracker, game, store = globalThis.localStorage) {
     const w = s.players[s.winner];
     if (w && w.score - myScore === (s.mode === 'fives' ? 5 : 1)) bump('soCloseLose');
     if (w && w.score - myScore >= 100) bump('humiliation');
+    if (w && w.rosterId === 'corey') bump('beatenByGoat');
   }
+  if (myScore === 0) bump('zilch');
   L.lastWinner = won ? 'you' : (s.players[s.winner] ? (s.players[s.winner].rosterId || s.players[s.winner].name) : null);
   if (tracker.g.doubles >= 10) bump('doubleTrouble');
   if (tracker.g.causedDraws >= 5) bump('gotcha');

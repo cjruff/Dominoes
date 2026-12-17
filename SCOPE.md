@@ -31,7 +31,7 @@ published on GitHub Pages like Eyton's Cribbage. One human player against
 - **Spinners:** a spinner's side arms open only after both of its line sides are covered. With *Every double spins*, each double in the line opens its two sides once the line continues past it.
 - **Block/Draw:** first out scores every opponent's pips. A blocked hand goes to the lowest count, who scores the difference: opponents' pips minus their own (a tie for low scores nothing). Fives rounds this to the nearest 5.
 - Draw/Fives: draw one at a time until you can play; pass only when the boneyard is empty.
-- Default targets: Fives 150, Block and Draw 100 (selectable).
+- Default targets: Fives 150, Block and Draw 100 (selectable: presets up to 500, or a custom total from 25 to 2000).
 
 ## Sessions
 

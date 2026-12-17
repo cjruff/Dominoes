@@ -26,7 +26,8 @@ const MODE_HINTS = {
   block: 'No drawing — pass when stuck. First out scores everyone else’s pips.',
   draw: 'Draw from the boneyard until you can play. First out scores everyone else’s pips.',
 };
-const TARGETS = { fives: [61, 100, 150, 200, 250], block: [50, 100, 150, 200], draw: [50, 100, 150, 200] };
+const TARGETS = { fives: [61, 100, 150, 200, 250, 500], block: [50, 100, 150, 200, 500], draw: [50, 100, 150, 200, 500] };
+const CUSTOM_MIN = 25, CUSTOM_MAX = 2000; // limits for a "Custom…" target
 const DEFAULT_CPUS = [
   { id: 'moe', level: 'medium' }, { id: 'eyton', level: 'medium' }, { id: 'nala', level: 'medium' },
 ];
@@ -70,18 +71,44 @@ function renderSetup() {
   segInit('segPlayers', setup.players, (v) => { setup.players = Number(v); renderSetup(); });
   $('fieldSpinner').classList.toggle('hidden', setup.mode !== 'fives');
   $('modeHint').textContent = MODE_HINTS[setup.mode];
-  const sel = $('selTarget');
-  sel.innerHTML = '';
-  for (const t of TARGETS[setup.mode]) {
-    const o = document.createElement('option'); o.value = t; o.textContent = `${t} points`; sel.appendChild(o);
-  }
-  sel.value = setup.target;
-  sel.onchange = () => { setup.target = Number(sel.value); };
+  renderTarget();
   $('inpName').value = setup.name;
   $('inpName').oninput = (e) => { setup.name = e.target.value.trim() || 'You'; renderMyPhoto(); };
   renderMyPhoto();
 
   renderCpuRows();
+}
+
+// ---------- Play to: a preset, or any total you type ----------
+function renderTarget() {
+  const sel = $('selTarget'), inp = $('inpTarget');
+  sel.innerHTML = '';
+  for (const t of TARGETS[setup.mode]) {
+    const o = document.createElement('option'); o.value = t; o.textContent = `${t} points`; sel.appendChild(o);
+  }
+  const c = document.createElement('option'); c.value = 'custom'; c.textContent = 'Custom…'; sel.appendChild(c);
+  const showCustom = (on) => {
+    $('customTarget').classList.toggle('hidden', !on);
+    if (on) inp.value = setup.target;
+  };
+  const isCustom = !TARGETS[setup.mode].includes(setup.target);
+  sel.value = isCustom ? 'custom' : setup.target;
+  showCustom(isCustom);
+  sel.onchange = () => {
+    const on = sel.value === 'custom';
+    setup.target = on ? (setup.customTarget || setup.target) : Number(sel.value);
+    showCustom(on);
+    if (on) { inp.focus(); inp.select(); }
+  };
+  // setup.target always holds a playable number, even while the box is empty or half typed
+  inp.oninput = () => {
+    inp.value = inp.value.replace(/\D/g, '').slice(0, 4);
+    if (!inp.value) return;
+    setup.target = setup.customTarget = Math.min(CUSTOM_MAX, Math.max(CUSTOM_MIN, Number(inp.value)));
+  };
+  inp.onblur = () => { inp.value = setup.target; };
+  inp.onkeydown = (e) => { if (e.key === 'Enter') inp.blur(); };
+  $('customTargetHint').textContent = `${CUSTOM_MIN} to ${CUSTOM_MAX} points`;
 }
 
 // ---------- Your photo ----------

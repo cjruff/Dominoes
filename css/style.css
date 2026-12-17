@@ -50,6 +50,8 @@ input, select {
   background: rgba(0,0,0,.25); color: var(--cream); font: inherit;
 }
 select option { color: #000; }
+#customTarget { margin-top: 8px; }
+#customTargetHint { font-size: 13px; opacity: .8; margin: 4px 2px 0; }
 .cpu-row { display: grid; grid-template-columns: 44px 1fr 130px; gap: 8px; margin-bottom: 8px; align-items: center; }
 .cpu-row .av { width: 40px; height: 40px; }
 .buttons { display: flex; gap: 10px; margin-top: 18px; }
